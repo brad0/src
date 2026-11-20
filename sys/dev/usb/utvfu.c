@@ -564,12 +564,21 @@ utvfu_g_fmt(void *v, struct v4l2_format *f)
 }
 
 int
-utvfu_s_fmt(void *v, struct v4l2_format *f)
+utvfu_try_fmt(void *v, struct v4l2_format *f)
 {
-	if (f->fmt.pix.pixelformat != V4L2_PIX_FMT_YUYV)
+	if (f->type != V4L2_BUF_TYPE_VIDEO_CAPTURE ||
+	    f->fmt.pix.pixelformat != V4L2_PIX_FMT_YUYV)
 		return (EINVAL);
 
-	return (0);
+	/* the device has a single format and frame size per norm */
+	return (utvfu_g_fmt(v, f));
+}
+
+int
+utvfu_s_fmt(void *v, struct v4l2_format *f)
+{
+	/* nothing to change, report the format in use */
+	return (utvfu_try_fmt(v, f));
 }
 
 int
@@ -757,6 +766,7 @@ int		utvfu_enum_fmt_vid_cap(void *, struct v4l2_fmtdesc *);
 int		utvfu_enum_fsizes(void *, struct v4l2_frmsizeenum *);
 int		utvfu_g_fmt(void *, struct v4l2_format *);
 int		utvfu_s_fmt(void *, struct v4l2_format *);
+int		utvfu_try_fmt(void *, struct v4l2_format *);
 int		utvfu_g_parm(void *, struct v4l2_streamparm *);
 int		utvfu_s_parm(void *, struct v4l2_streamparm *);
 int		utvfu_enum_input(void *, struct v4l2_input *);
@@ -829,7 +839,7 @@ const struct video_hw_if utvfu_vid_hw_if = {
 	utvfu_dqbuf,		/* VIDIOC_DQBUF */
 	utvfu_streamon,		/* VIDIOC_STREAMON */
 	utvfu_streamoff,	/* VIDIOC_STREAMOFF */
-	NULL,			/* VIDIOC_TRY_FMT */
+	utvfu_try_fmt,		/* VIDIOC_TRY_FMT */
 	utvfu_queryctrl,	/* VIDIOC_QUERYCTRL */
 	NULL,			/* VIDIOC_G_CTRL */
 	NULL,			/* VIDIOC_S_CTRL */
