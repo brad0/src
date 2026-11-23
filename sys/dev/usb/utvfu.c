@@ -1715,7 +1715,6 @@ utvfu_querybuf(void *v, struct v4l2_buffer *qb)
 	struct utvfu_softc *sc = v;
 
 	if (qb->type != V4L2_BUF_TYPE_VIDEO_CAPTURE ||
-	    qb->memory != V4L2_MEMORY_MMAP ||
 	    qb->index >= sc->sc_mmap_count)
 		return (EINVAL);
 
