@@ -109,6 +109,7 @@
 #define RGE_INT_CFG0_MITIGATION_BYPASS	0x04
 #define RGE_INT_CFG0_RDU_BYPASS_8126	0x10
 #define RGE_INT_CFG0_AUTO_CLEAR_IMR	0x20
+#define RGE_INT_CFG0_MSIX_ENTRY_NUM_MODE 0x20	/* RTL8125D */
 #define RGE_INT_CFG0_AVOID_MISS_INTR	0x40
 
 /* Flags for register RGE_CMD */
@@ -413,6 +414,7 @@ struct rge_rx_desc_v2 {
 
 #define RGE_RDHDRINFO_RSSTYPE_NONE	0x00000000
 #define RGE_RDHDRINFO_RSSTYPE_MASK	0x30000000
+#define RGE_RDHDRINFO_RSSTYPE_MASK_V1	0x1400
 
 #define RGE_RDCMDSTS_TCPCSUMERR_V2	0x00008000
 #define RGE_RDCMDSTS_UDPCSUMERR_V2	0x00010000
@@ -509,9 +511,28 @@ struct rge_queues {
 	struct task		q_task;
 };
 
-#define RGE_MAX_VECTORS_8127		8
+/*
+ * MSI-X vector layout.  RX queue i always uses vector i; TX queue i
+ * uses vector (TX_VECTOR + i).  The RTL8126 shares the TX and RX
+ * vectors.  The RTL8125 (A) does not support multiple vectors.
+ */
+#define RGE_MAX_VECTORS_8125B		4
+#define RGE_TX_VECTOR_8125B		16
+#define RGE_LINK_VECTOR_8125B		21
+#define RGE_MIN_MSIX_VECTORS_8125B	22
 
-#define RGE_TX_VECTOR_8127(i)		(8 + (i))
+#define RGE_MAX_VECTORS_8125D		4
+#define RGE_TX_VECTOR_8125D		16
+#define RGE_LINK_VECTOR_8125D		18
+#define RGE_MIN_MSIX_VECTORS_8125D	20
+
+#define RGE_MAX_VECTORS_8126		4
+#define RGE_TX_VECTOR_8126		0
+#define RGE_LINK_VECTOR_8126		21
+#define RGE_MIN_MSIX_VECTORS_8126	22
+
+#define RGE_MAX_VECTORS_8127		8
+#define RGE_TX_VECTOR_8127		8
 #define RGE_LINK_VECTOR_8127		29
 #define RGE_MIN_MSIX_VECTORS_8127	30
 
@@ -583,11 +604,13 @@ struct rge_softc {
 	enum rge_mac_type	rge_type;
 
 	uint16_t		rge_min_msix;
+	uint16_t		rge_max_vectors;
 
 	struct rge_queues	*sc_queues;
 	int			sc_nqueues;
 	int			sc_ntxqs;
 	uint32_t		sc_linkvec;
+	uint32_t		sc_txvec;
 
 	const struct rge_pair	*rge_macp;
 	const struct rge_pair	*rge_phyp;

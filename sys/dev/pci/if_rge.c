@@ -267,24 +267,44 @@ rge_attach(struct device *parent, struct device *self, void *aux)
 	case 0x64100000:
 		sc->rge_type = MAC_R25B;
 		sc->sc_fwname = RGE_RTL8125B_FW;
+		sc->sc_linkvec = RGE_LINK_VECTOR_8125B;
+		sc->sc_txvec = RGE_TX_VECTOR_8125B;
+		sc->rge_min_msix = RGE_MIN_MSIX_VECTORS_8125B;
+		sc->rge_max_vectors = RGE_MAX_VECTORS_8125B;
 		printf(": RTL8125B");
 		break;
 	case 0x64900000:
 		sc->rge_type = MAC_R26_1;
 		sc->sc_fwname = RGE_RTL8126_1_FW;
+		sc->sc_linkvec = RGE_LINK_VECTOR_8126;
+		sc->sc_txvec = RGE_TX_VECTOR_8126;
+		sc->rge_min_msix = RGE_MIN_MSIX_VECTORS_8126;
+		sc->rge_max_vectors = RGE_MAX_VECTORS_8126;
 		break;
 	case 0x64a00000:
 		sc->rge_type = MAC_R26_2;
 		sc->sc_fwname = RGE_RTL8126_2_FW;
+		sc->sc_linkvec = RGE_LINK_VECTOR_8126;
+		sc->sc_txvec = RGE_TX_VECTOR_8126;
+		sc->rge_min_msix = RGE_MIN_MSIX_VECTORS_8126;
+		sc->rge_max_vectors = RGE_MAX_VECTORS_8126;
 		break;
 	case 0x68800000:
 		sc->rge_type = MAC_R25D_1;
 		sc->sc_fwname = RGE_RTL8125D_1_FW;
+		sc->sc_linkvec = RGE_LINK_VECTOR_8125D;
+		sc->sc_txvec = RGE_TX_VECTOR_8125D;
+		sc->rge_min_msix = RGE_MIN_MSIX_VECTORS_8125D;
+		sc->rge_max_vectors = RGE_MAX_VECTORS_8125D;
 		printf(": RTL8125D");
 		break;
 	case 0x68900000:
 		sc->rge_type = MAC_R25D_2;
 		sc->sc_fwname = RGE_RTL8125D_2_FW;
+		sc->sc_linkvec = RGE_LINK_VECTOR_8125D;
+		sc->sc_txvec = RGE_TX_VECTOR_8125D;
+		sc->rge_min_msix = RGE_MIN_MSIX_VECTORS_8125D;
+		sc->rge_max_vectors = RGE_MAX_VECTORS_8125D;
 		printf(": RTL8125D");
 		break;
 	case 0x6c900000:
@@ -296,7 +316,9 @@ rge_attach(struct device *parent, struct device *self, void *aux)
 			sc->rge_type = MAC_R27;
 		sc->sc_fwname = RGE_RTL8127_FW;
 		sc->sc_linkvec = RGE_LINK_VECTOR_8127;
+		sc->sc_txvec = RGE_TX_VECTOR_8127;
 		sc->rge_min_msix = RGE_MIN_MSIX_VECTORS_8127;
+		sc->rge_max_vectors = RGE_MAX_VECTORS_8127;
 		sc->rge_flags |= RGE_FLAG_DESCV2;
 		break;
 	default:
@@ -307,11 +329,11 @@ rge_attach(struct device *parent, struct device *self, void *aux)
 	sc->sc_nqueues = sc->sc_ntxqs = 1;
 	isr = rge_intr;
 
-	if (RGE_TYPE_R27(sc)) {
+	if (sc->rge_min_msix > 0) {
 		nmsix = pci_intr_msix_count(pa);
 		if (nmsix >= sc->rge_min_msix) {
 			sc->sc_intrmap = intrmap_create(&sc->sc_dev, nmsix,
-			    MIN(RGE_MAX_VECTORS_8127, IF_MAX_VECTORS),
+			    MIN(sc->rge_max_vectors, IF_MAX_VECTORS),
 			    INTRMAP_POWEROF2);
 			if (sc->sc_intrmap == NULL) {
 				printf(": unable to create interrupt map\n");
@@ -494,12 +516,13 @@ rge_attachhook(struct device *self)
 		struct rge_queues *q = &sc->sc_queues[i];
 		struct rge_tx *tx = &q->q_tx;
 
-		q->q_tx_index = RGE_TX_VECTOR_8127(i);
+		q->q_tx_index = sc->sc_txvec + i;
 		task_set(&q->q_task, rge_txstart, q);
 		tx->rge_tx_ifq = ifq;
 		ifq->ifq_softc = q;
 
-		if (sc->sc_intrmap) {
+		/* The RX vector also services TX on the RTL8126. */
+		if (sc->sc_intrmap && q->q_tx_index != q->q_index) {
 			if (pci_intr_map_msix(pa, q->q_tx_index, &ih)) {
 				printf("%s: unable to map msi-x vector %d\n",
 				    sc->sc_dev.dv_xname, i);
@@ -662,6 +685,8 @@ rge_intr_queue(void *arg)
 
 	if (ISSET(ifp->if_flags, IFF_RUNNING)) {
 		rge_rxeof(q);
+		if (q->q_index < sc->sc_ntxqs && q->q_tx_index == q->q_index)
+			rge_txeof(q);
 		claimed = 1;
 	}
 
@@ -1112,8 +1137,15 @@ rge_init(struct ifnet *ifp)
 		if (sc->rge_flags & RGE_FLAG_MULTIVEC)
 			val |= RGE_INT_CFG0_EN;
 		RGE_WRITE_1(sc, RGE_INT_CFG0, val);
-	} else if (sc->rge_type != MAC_R25)
-		RGE_CLRBIT_1(sc, RGE_INT_CFG0, RGE_INT_CFG0_EN);
+	} else if (sc->rge_type != MAC_R25) {
+		val = RGE_READ_1(sc, RGE_INT_CFG0) & ~RGE_INT_CFG0_EN;
+		if (sc->rge_flags & RGE_FLAG_MULTIVEC) {
+			if (RGE_TYPE_R25D(sc))
+				val &= ~RGE_INT_CFG0_MSIX_ENTRY_NUM_MODE;
+			val |= RGE_INT_CFG0_EN;
+		}
+		RGE_WRITE_1(sc, RGE_INT_CFG0, val);
+	}
 
 	/* Clear timer interrupts. */
 	RGE_WRITE_4(sc, RGE_TIMERINT0, 0);
@@ -1854,7 +1886,7 @@ rge_free_tx_ring(struct rge_softc *sc, struct rge_queues *q)
 	ifq_barrier(q->q_tx.rge_tx_ifq);
 	ifq_clr_oactive(q->q_tx.rge_tx_ifq);
 
-	if (sc->sc_intrmap)
+	if (q->q_tx_ihc != NULL)
 		intr_barrier(q->q_tx_ihc);
 
 	/* Free the TX list buffers. */
@@ -2079,6 +2111,13 @@ rge_rxeof(struct rge_queues *q)
 			cur_rx = &q->q_rx.rge_rx_list[i];
 			rxstat =
 			    letoh32(cur_rx->hi_qword1.rx_qword4.rge_cmdsts);
+			if (sc->sc_nqueues > 1) {
+				hash = letoh32(
+				    cur_rx->lo_qword1.rx_qword1.rge_rss);
+				hashtype = letoh16(
+				    cur_rx->lo_qword1.rx_qword1.rge_hdr_info) &
+				    RGE_RDHDRINFO_RSSTYPE_MASK_V1;
+			}
 		}
 
 		if (rxstat & RGE_RDCMDSTS_OWN) {
@@ -4226,9 +4265,12 @@ rge_hw_reset(struct rge_softc *sc)
 	/* Disable interrupts */
 	if (sc->rge_flags & RGE_FLAG_MULTIVEC) {
 		RGE_WRITE_4(sc, RGE_IMR_CLR_V2, 0xffffffff);
-		RGE_WRITE_4(sc, RGE_IMR_V4, 0xffffffff);
 		RGE_WRITE_4(sc, RGE_ISR_V2, 0xffffffff);
-		RGE_WRITE_4(sc, RGE_ISR_V4, 0xffffffff);
+		/* No layer 2 interrupt registers on RTL8125B/RTL8126. */
+		if (RGE_TYPE_R25D(sc) || RGE_TYPE_R27(sc)) {
+			RGE_WRITE_4(sc, RGE_IMR_V4, 0xffffffff);
+			RGE_WRITE_4(sc, RGE_ISR_V4, 0xffffffff);
+		}
 	} else {
 		RGE_WRITE_4(sc, RGE_IMR, 0);
 		RGE_WRITE_4(sc, RGE_ISR, RGE_READ_4(sc, RGE_ISR));
