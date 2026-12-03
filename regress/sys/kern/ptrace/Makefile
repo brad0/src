@@ -1,5 +1,6 @@
 #	$OpenBSD: Makefile,v 1.4 2024/11/27 05:27:21 anton Exp $
 
+SUBDIR+=	siginfo
 SUBDIR+=	xstate
 
 PROG=	ptrace

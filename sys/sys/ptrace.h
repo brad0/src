@@ -35,6 +35,8 @@
 #ifndef	_SYS_PTRACE_H_
 #define	_SYS_PTRACE_H_
 
+#include <sys/siginfo.h>
+
 #define	PT_TRACE_ME	0	/* child declares it's being traced */
 #define	PT_READ_I	1	/* read word in child's I space */
 #define	PT_READ_D	2	/* read word in child's D space */
@@ -88,6 +90,13 @@ struct ptrace_thread_state {
 	pid_t	pts_tid;
 	char	pts_name[PT_PTS_NAMELEN];
 };
+
+#define PT_GET_SIGINFO		17
+
+typedef struct ptrace_siginfo {
+	siginfo_t	psi_siginfo;
+	pid_t		psi_tid;
+} ptrace_siginfo_t;
 
 #define	PT_FIRSTMACH	32	/* for machine-specific requests */
 #include <machine/ptrace.h>	/* machine-specific requests, if any */

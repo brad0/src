@@ -1529,6 +1529,14 @@ proc_trap(struct proc *p, int signum)
 	pr->ps_xsig = 0;
 	pr->ps_trapped = NULL;
 
+	/* The debugger discarded the signal, so forget its trap info. */
+	if (signum == 0) {
+		p->p_sisig = 0;
+		p->p_sitrapno = 0;
+		p->p_sicode = SI_USER;
+		p->p_sigval.sival_ptr = NULL;
+	}
+
 	if ((p->p_flag & P_TRACESINGLE) == 0) {
 		SCHED_LOCK();
 		process_continue(pr, P_SUSPSIG);

@@ -324,6 +324,37 @@ must be initialized by a previous
 or
 .Dv PT_GET_THREAD_NEXT
 request.
+.It Dv PT_GET_SIGINFO
+This request reads information about the signal that stopped the traced
+process.
+The information is reported in a
+.Dq Li "struct ptrace_siginfo"
+defined as:
+.Bd -literal -offset indent
+typedef struct ptrace_siginfo {
+	siginfo_t	psi_siginfo;
+	pid_t		psi_tid;
+} ptrace_siginfo_t;
+.Ed
+.Pp
+Where
+.Fa psi_tid
+is the thread ID of the thread that received the signal and
+.Fa psi_siginfo
+is the
+.Vt siginfo_t
+a signal handler would receive for it, as described in
+.Xr sigaction 2 .
+For a signal that was not caused by a trap,
+.Fa si_code
+is
+.Dv SI_USER .
+A pointer to this structure is passed in
+.Fa addr .
+The
+.Fa data
+argument should be set to
+.Li sizeof(struct ptrace_siginfo) .
 .El
 .Pp
 Additionally, machine-specific requests can exist.
