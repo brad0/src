@@ -349,6 +349,14 @@ For a signal that was not caused by a trap,
 .Fa si_code
 is
 .Dv SI_USER .
+The
+.Dv SIGTRAP
+a traced process stops with after a successful
+.Xr execve 2
+has
+.Fa si_code
+set to
+.Dv TRAP_EXEC .
 A pointer to this structure is passed in
 .Fa addr .
 The

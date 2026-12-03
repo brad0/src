@@ -815,8 +815,14 @@ sys_execve(struct proc *p, void *v, register_t *retval)
 		goto free_pack_abort;
 #endif
 
-	if (pr->ps_flags & PS_TRACED)
+	if (pr->ps_flags & PS_TRACED) {
+		/* Let the debugger tell this stop from a breakpoint. */
+		p->p_sisig = SIGTRAP;
+		p->p_sitrapno = 0;
+		p->p_sicode = TRAP_EXEC;
+		p->p_sigval.sival_ptr = NULL;
 		psignal(p, SIGTRAP);
+	}
 
 	free(pack.ep_hdr, M_EXEC, pack.ep_hdrlen);
 	pool_put(&namei_pool, pathname);
