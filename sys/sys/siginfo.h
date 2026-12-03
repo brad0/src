@@ -93,7 +93,8 @@ union sigval {
  */
 #define TRAP_BRKPT	1	/* breakpoint trap */
 #define TRAP_TRACE	2	/* trace trap */
-#define NSIGTRAP	2
+#define TRAP_EXEC	3	/* traced process exec'd */
+#define NSIGTRAP	3
 
 /*
  * SIGCHLD signal codes

@@ -104,9 +104,45 @@ test_signal_fault(void)
 		err(1, "waitpid");
 }
 
+/* The stop after execve(2). */
+static void
+test_exec(void)
+{
+	ptrace_siginfo_t psi;
+	pid_t pid;
+	int status;
+
+	pid = fork();
+	if (pid == -1)
+		err(1, "fork");
+	if (pid == 0) {
+		if (ptrace(PT_TRACE_ME, 0, NULL, 0) == -1)
+			err(1, "PT_TRACE_ME");
+		execl("/usr/bin/true", "true", (char *)NULL);
+		err(1, "execl");
+	}
+
+	wait_stop(pid, SIGTRAP);
+	get_siginfo(pid, &psi);
+	if (psi.psi_siginfo.si_signo != SIGTRAP)
+		errx(1, "si_signo %d, expected SIGTRAP",
+		    psi.psi_siginfo.si_signo);
+	if (psi.psi_siginfo.si_code != TRAP_EXEC)
+		errx(1, "si_code %d, expected TRAP_EXEC",
+		    psi.psi_siginfo.si_code);
+
+	if (ptrace(PT_CONTINUE, pid, (caddr_t)1, 0) == -1)
+		err(1, "PT_CONTINUE");
+	if (waitpid(pid, &status, 0) == -1)
+		err(1, "waitpid");
+	if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+		errx(1, "child did not exit normally");
+}
+
 int
 main(void)
 {
 	test_signal_fault();
+	test_exec();
 	return 0;
 }
