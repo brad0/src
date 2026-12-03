@@ -119,7 +119,7 @@ static char *ptrace_ops[] = {
 	"PT_WRITE_I",	"PT_WRITE_D",	"PT_WRITE_U",	"PT_CONTINUE",
 	"PT_KILL",	"PT_ATTACH",	"PT_DETACH",	"PT_IO",
 	"PT_SET_EVENT_MASK", "PT_GET_EVENT_MASK", "PT_GET_PROCESS_STATE",
-	"PT_GET_THREAD_FIRST", "PT_GET_THREAD_NEXT",
+	"PT_GET_THREAD_FIRST", "PT_GET_THREAD_NEXT", "PT_GET_SIGINFO",
 };
 
 static int fread_tail(void *, size_t, size_t);

@@ -108,6 +108,7 @@ sys_ptrace(struct proc *p, void *v, register_t *retval)
 		struct ptrace_io_desc u_piod;
 		struct ptrace_event u_pe;
 		struct ptrace_state u_ps;
+		struct ptrace_siginfo u_psi;
 		register_t u_wcookie;
 		register_t u_pacmask[2];
 	} u;
@@ -165,6 +166,11 @@ sys_ptrace(struct proc *p, void *v, register_t *retval)
 	case PT_GET_PROCESS_STATE:
 		mode = OUT;
 		size = sizeof u.u_ps;
+		kstate = 1;
+		break;
+	case PT_GET_SIGINFO:
+		mode = OUT;
+		size = sizeof u.u_psi;
 		kstate = 1;
 		break;
 	case PT_GETREGS:
@@ -625,6 +631,32 @@ ptrace_kstate(struct proc *p, int req, pid_t pid, void *addr)
 		mtx_leave(&tr->ps_mtx);
 		memcpy(addr, &tr->ps_ptstat, sizeof(tr->ps_ptstat));
 		break;
+	case PT_GET_SIGINFO:
+	      {
+		struct ptrace_siginfo *psi = addr;
+		struct proc *t;
+		union sigval sigval;
+		int signum;
+
+		mtx_enter(&tr->ps_mtx);
+		t = tr->ps_trapped;
+		signum = tr->ps_xsig;
+		mtx_leave(&tr->ps_mtx);
+		if (t == NULL || signum == 0)
+			return EINVAL;
+
+		/* Same as what postsig() would pass to a handler. */
+		if (t->p_sisig == signum)
+			initsiginfo(&psi->psi_siginfo, signum, t->p_sitrapno,
+			    t->p_sicode, t->p_sigval);
+		else {
+			sigval.sival_ptr = NULL;
+			initsiginfo(&psi->psi_siginfo, signum, 0, SI_USER,
+			    sigval);
+		}
+		psi->psi_tid = t->p_tid + THREAD_PID_OFFSET;
+		break;
+	      }
 	default:
 		KASSERTMSG(0, "%s: unhandled request %d", __func__, req);
 		break;
