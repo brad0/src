@@ -178,6 +178,7 @@ void		uvideo_vs_decode_stream_header(struct uvideo_softc *,
 void		uvideo_vs_decode_stream_header_isight(struct uvideo_softc *,
 		    uint8_t *, int);
 uint8_t *	uvideo_mmap_getbuf(struct uvideo_softc *);
+void		uvideo_mmap_free(struct uvideo_softc *);
 void		uvideo_mmap_queue(struct uvideo_softc *, int, int);
 void		uvideo_read(struct uvideo_softc *, uint8_t *, int);
 usbd_status	uvideo_usb_control(struct uvideo_softc *, uint8_t, uint8_t,
@@ -2187,16 +2188,10 @@ uvideo_vs_alloc_frame(struct uvideo_softc *sc)
 }
 
 void
-uvideo_vs_free_frame(struct uvideo_softc *sc)
+uvideo_mmap_free(struct uvideo_softc *sc)
 {
-	struct uvideo_frame_buffer *fb = &sc->sc_frame_buffer;
 	uint8_t *mmap_buffer;
 	size_t mmap_buffer_size;
-
-	if (fb->buf != NULL) {
-		free(fb->buf, M_USBDEV, fb->buf_size);
-		fb->buf = NULL;
-	}
 
 	if (sc->sc_mmap_buffer != NULL) {
 		mmap_buffer = sc->sc_mmap_buffer;
@@ -2211,6 +2206,20 @@ uvideo_vs_free_frame(struct uvideo_softc *sc)
 		SIMPLEQ_REMOVE_HEAD(&sc->sc_mmap_q, q_frames);
 
 	sc->sc_mmap_count = 0;
+	sc->sc_mmap_cur = NULL;
+}
+
+void
+uvideo_vs_free_frame(struct uvideo_softc *sc)
+{
+	struct uvideo_frame_buffer *fb = &sc->sc_frame_buffer;
+
+	if (fb->buf != NULL) {
+		free(fb->buf, M_USBDEV, fb->buf_size);
+		fb->buf = NULL;
+	}
+
+	uvideo_mmap_free(sc);
 }
 
 usbd_status
@@ -3993,9 +4002,18 @@ uvideo_reqbufs(void *v, struct v4l2_requestbuffers *rb)
 
 	DPRINTF(1, "%s: %s: count=%d\n", DEVNAME(sc), __func__, rb->count);
 
-	/* We do not support freeing buffers via reqbufs(0) */
-	if (rb->count == 0)
+	/* only mmap buffers are supported */
+	if (rb->memory != V4L2_MEMORY_MMAP)
 		return (EINVAL);
+
+	/* reqbufs(0) frees the buffers */
+	if (rb->count == 0) {
+		if (sc->sc_vs_cur->pipeh != NULL)
+			return (EBUSY);		/* still streaming */
+		uvideo_mmap_free(sc);
+		rb->capabilities = V4L2_BUF_CAP_SUPPORTS_MMAP;
+		return (0);
+	}
 
 	if (sc->sc_mmap_count > 0 || sc->sc_mmap_buffer != NULL) {
 		DPRINTF(1, "%s: %s: mmap buffers already allocated\n",
@@ -4141,9 +4159,19 @@ uvideo_streamon(void *v, int type)
 	struct uvideo_softc *sc = v;
 	usbd_status error;
 
+	/* mmap() mode needs buffers: reqbufs(0) may have freed them */
+	if (sc->sc_mmap_flag && sc->sc_mmap_count == 0)
+		return (EINVAL);
+
 	error = uvideo_vs_init(sc);
 	if (error != USBD_NORMAL_COMPLETION)
 		return (EINVAL);
+
+	/* reqbufs(0) may have freed the buffers while we slept */
+	if (sc->sc_mmap_flag && sc->sc_mmap_count == 0) {
+		uvideo_close(sc);
+		return (EINVAL);
+	}
 
 	if (sc->sc_vs_cur->bulk_endpoint)
 		uvideo_vs_start_bulk(sc);

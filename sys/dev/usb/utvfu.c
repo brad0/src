@@ -739,6 +739,7 @@ usbd_status	utvfu_parse_desc(struct utvfu_softc *);
 
 void		utvfu_vs_close(struct utvfu_softc *);
 void		utvfu_vs_free_frame(struct utvfu_softc *);
+void		utvfu_mmap_free(struct utvfu_softc *);
 void		utvfu_vs_free_isoc(struct utvfu_softc *);
 void		utvfu_vs_start_isoc_ixfer(struct utvfu_softc *,
 		    struct utvfu_isoc_xfer *);
@@ -1440,6 +1441,10 @@ utvfu_start_read(void *v)
 	if (sc->sc_flags & UTVFU_FLAG_MMAP)
 		sc->sc_flags &= ~UTVFU_FLAG_MMAP;
 
+	/* streamoff freed the xfers and frame buffer */
+	if (sc->sc_fb.buf == NULL && utvfu_vs_init(sc) != 0)
+		return (EINVAL);
+
 	/* open video stream pipe */
 	error = utvfu_vs_open(sc);
 	if (error != USBD_NORMAL_COMPLETION)
@@ -1532,16 +1537,10 @@ utvfu_vs_alloc_frame(struct utvfu_softc *sc)
 }
 
 void
-utvfu_vs_free_frame(struct utvfu_softc *sc)
+utvfu_mmap_free(struct utvfu_softc *sc)
 {
-	struct utvfu_frame_buf *fb = &sc->sc_fb;
 	uint8_t *mmap_buffer;
 	size_t mmap_bufsz;
-
-	if (fb->buf != NULL) {
-		free(fb->buf, M_USBDEV, fb->size);
-		fb->buf = NULL;
-	}
 
 	if (sc->sc_mmap_buffer != NULL) {
 		mmap_buffer = sc->sc_mmap_buffer;
@@ -1557,6 +1556,19 @@ utvfu_vs_free_frame(struct utvfu_softc *sc)
 		SIMPLEQ_REMOVE_HEAD(&sc->sc_mmap_q, q_frames);
 
 	sc->sc_mmap_count = 0;
+}
+
+void
+utvfu_vs_free_frame(struct utvfu_softc *sc)
+{
+	struct utvfu_frame_buf *fb = &sc->sc_fb;
+
+	if (fb->buf != NULL) {
+		free(fb->buf, M_USBDEV, fb->size);
+		fb->buf = NULL;
+	}
+
+	utvfu_mmap_free(sc);
 }
 
 usbd_status
@@ -1651,9 +1663,18 @@ utvfu_reqbufs(void *v, struct v4l2_requestbuffers *rb)
 
 	DPRINTF(1, "%s: %s: count=%d\n", DEVNAME(sc), __func__, rb->count);
 
-	/* We do not support freeing buffers via reqbufs(0) */
-	if (rb->count == 0)
+	/* only mmap buffers are supported */
+	if (rb->memory != V4L2_MEMORY_MMAP)
 		return (EINVAL);
+
+	/* reqbufs(0) frees the buffers */
+	if (rb->count == 0) {
+		if (sc->sc_iface.pipeh != NULL)
+			return (EBUSY);		/* still streaming */
+		utvfu_mmap_free(sc);
+		rb->capabilities = V4L2_BUF_CAP_SUPPORTS_MMAP;
+		return (0);
+	}
 
 	if (sc->sc_mmap_count > 0 || sc->sc_mmap_buffer != NULL) {
 		DPRINTF(1, "%s: %s: mmap buffers already allocated\n",
@@ -1669,13 +1690,16 @@ utvfu_reqbufs(void *v, struct v4l2_requestbuffers *rb)
 
 	/* allocate the total mmap buffer */	
 	sc->sc_mmap_bufsz = sc->sc_max_frame_sz;
-	if (INT_MAX / sc->sc_mmap_count < sc->sc_max_frame_sz) /* overflow */
+	if (INT_MAX / sc->sc_mmap_count < sc->sc_max_frame_sz) { /* overflow */
+		sc->sc_mmap_count = 0;
 		return (ENOMEM);
+	}
 	sc->sc_mmap_bufsz *= sc->sc_mmap_count;
 	sc->sc_mmap_bufsz = round_page(sc->sc_mmap_bufsz); /* page align */
 	sc->sc_mmap_buffer = malloc(sc->sc_mmap_bufsz, M_USBDEV, M_NOWAIT);
 	if (sc->sc_mmap_buffer == NULL) {
 		printf("%s: can't allocate mmap buffer!\n", DEVNAME(sc));
+		sc->sc_mmap_count = 0;
 		return (ENOMEM);
 	}
 	DPRINTF(1, "%s: allocated %d bytes mmap buffer\n",
@@ -1788,10 +1812,24 @@ utvfu_streamon(void *v, int type)
 	struct utvfu_softc *sc = v;
 	usbd_status error;
 
+	/* mmap() mode needs buffers: reqbufs(0) may have freed them */
+	if ((sc->sc_flags & UTVFU_FLAG_MMAP) && sc->sc_mmap_count == 0)
+		return (EINVAL);
+
+	/* streamoff freed the xfers and frame buffer */
+	if (sc->sc_fb.buf == NULL && utvfu_vs_init(sc) != 0)
+		return (EINVAL);
+
 	/* open video stream pipe */
 	error = utvfu_vs_open(sc);
 	if (error != USBD_NORMAL_COMPLETION)
 		return (EINVAL);
+
+	/* reqbufs(0) may have freed the buffers while we slept */
+	if ((sc->sc_flags & UTVFU_FLAG_MMAP) && sc->sc_mmap_count == 0) {
+		utvfu_vs_close(sc);
+		return (EINVAL);
+	}
 
 	utvfu_vs_start_isoc(sc);
 
