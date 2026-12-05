@@ -254,6 +254,11 @@ videoread(dev_t dev, struct uio *uio, int ioflag)
 	}
 
 	if (sc->sc_frames_ready < 1) {
+		if (ioflag & IO_NDELAY) {
+			mtx_leave(&sc->sc_mtx);
+			error = EWOULDBLOCK;
+			goto done;
+		}
 		/*
 		 * Block userland read until a frame is ready.  Don't
 		 * count us while asleep: a stopped process would not
@@ -404,6 +409,12 @@ videoioctl(dev_t dev, u_long cmd, caddr_t data, int flags, struct proc *p)
 		if (sc->hw_if->reqbufs)
 			error = (sc->hw_if->reqbufs)(sc->hw_hdl,
 			    (struct v4l2_requestbuffers *)data);
+		/* buffers freed: a new mmap() is needed */
+		if (error == 0 &&
+		    ((struct v4l2_requestbuffers *)data)->count == 0) {
+			sc->sc_vidmode = VIDMODE_NONE;
+			sc->sc_fbuffer_mmap = NULL;
+		}
 		break;
 	case VIDIOC_QUERYBUF:
 		if (sc->hw_if->querybuf)
@@ -422,6 +433,21 @@ videoioctl(dev_t dev, u_long cmd, caddr_t data, int flags, struct proc *p)
 		if (sc->sc_vidmode != VIDMODE_MMAP) {
 			error = EINVAL;
 			break;
+		}
+		/* don't block a non-blocking caller when no frame is ready */
+		if (flags & FNONBLOCK) {
+			if (vb->type != V4L2_BUF_TYPE_VIDEO_CAPTURE ||
+			    vb->memory != V4L2_MEMORY_MMAP) {
+				error = EINVAL;
+				break;
+			}
+			mtx_enter(&sc->sc_mtx);
+			if (sc->sc_frames_ready < 1) {
+				mtx_leave(&sc->sc_mtx);
+				error = EWOULDBLOCK;
+				break;
+			}
+			mtx_leave(&sc->sc_mtx);
 		}
 		error = (sc->hw_if->dqbuf)(sc->hw_hdl,
 		    (struct v4l2_buffer *)data);
