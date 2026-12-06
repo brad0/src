@@ -1159,10 +1159,13 @@ uaq_rxeof(struct usbd_xfer *xfer, void *priv, usbd_status status)
 			goto done;
 		}
 
-		if ((desc & UAQ_RX_PKT_L3_ERR) == 0)
+		if ((desc & UAQ_RX_PKT_L3_MASK) == UAQ_RX_PKT_L3_IP &&
+		    (desc & UAQ_RX_PKT_L3_ERR) == 0)
 			m->m_pkthdr.csum_flags |= M_IPV4_CSUM_IN_OK;
 
-		if ((desc & UAQ_RX_PKT_L4_ERR) == 0)
+		if (((desc & UAQ_RX_PKT_L4_MASK) == UAQ_RX_PKT_L4_TCP ||
+		    (desc & UAQ_RX_PKT_L4_MASK) == UAQ_RX_PKT_L4_UDP) &&
+		    (desc & UAQ_RX_PKT_L4_ERR) == 0)
 			m->m_pkthdr.csum_flags |= M_TCP_CSUM_IN_OK |
 			    M_UDP_CSUM_IN_OK;
 
