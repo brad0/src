@@ -1196,9 +1196,7 @@ void
 uaq_watchdog(struct ifnet *ifp)
 {
 	struct uaq_softc	*sc = ifp->if_softc;
-	struct uaq_chain	*c;
-	usbd_status		err;
-	int			i, s;
+	int			s;
 
 	ifp->if_timer = 0;
 
@@ -1214,14 +1212,13 @@ uaq_watchdog(struct ifnet *ifp)
 	ifp->if_oerrors++;
 	DPRINTF(("%s: watchdog timeout\n", sc->sc_dev.dv_xname));
 
-	for (i = 0; i < UAQ_TX_LIST_CNT; i++) {
-		c = &sc->sc_cdata.uaq_tx_chain[i];
-		if (c->uc_cnt > 0) {
-			usbd_get_xfer_status(c->uc_xfer, NULL, NULL, NULL,
-			    &err);
-			uaq_txeof(c->uc_xfer, c, err);
-		}
-	}
+	/*
+	 * Cancel the stuck transfer instead of completing it by hand while
+	 * it is still queued.  uaq_txeof() puts the chain back on the free
+	 * list.
+	 */
+	if (sc->sc_ep[UAQ_ENDPT_TX] != NULL)
+		usbd_abort_pipe(sc->sc_ep[UAQ_ENDPT_TX]);
 
 	if (ifq_is_oactive(&ifp->if_snd))
 		ifq_restart(&ifp->if_snd);
