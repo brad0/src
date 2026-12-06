@@ -21,6 +21,7 @@
 .Nm video
 .Nd device-independent video driver layer
 .Sh SYNOPSIS
+.Cd "video* at utvfu?"
 .Cd "video* at uvideo?"
 .Pp
 .In sys/types.h
@@ -44,7 +45,12 @@ driver.
 For security reasons video recording is blanked by default.
 To achieve this, the
 .Nm
-driver blanks image data received from the underlying video hardware driver.
+driver blanks image data received from the underlying video hardware driver,
+for both
+.Xr read 2
+and
+.Xr mmap 2
+access.
 The superuser can change this behavior using the
 .Va kern.video.record
 .Xr sysctl 2
@@ -53,6 +59,19 @@ variable:
 kern.video.record=0	# Recording is blanked (default)
 kern.video.record=1	# Recording is enabled
 .Ed
+.Pp
+The device can be opened more than once, but only one process can use it
+at a time.
+The first process to read from the device, or to issue an
+.Xr ioctl 2
+other than
+.Dv VIDIOC_G_CTRL
+and
+.Dv VIDIOC_S_CTRL ,
+becomes its owner until it stops the video stream or closes the device.
+Other processes get
+.Er EBUSY
+until then.
 .Sh IOCTLS
 The following
 .Xr ioctl 2
@@ -84,6 +103,34 @@ struct v4l2_fmtdesc {
 	u_int32_t	reserved[3];
 };
 .Ed
+.It Dv VIDIOC_ENUM_FRAMESIZES Fa "struct v4l2_frmsizeenum *"
+Enumerate frame sizes.
+.Bd -literal
+struct v4l2_frmsizeenum {
+	u_int32_t		index;
+	u_int32_t		pixel_format;
+	u_int32_t		type;
+	union {
+		struct v4l2_frmsize_discrete	discrete;
+		struct v4l2_frmsize_stepwise	stepwise;
+	};
+	u_int32_t		reserved[2];
+};
+
+struct v4l2_frmsize_discrete {
+	u_int32_t	width;
+	u_int32_t	height;
+};
+
+struct v4l2_frmsize_stepwise {
+	u_int32_t	min_width;
+	u_int32_t	max_width;
+	u_int32_t	step_width;
+	u_int32_t	min_height;
+	u_int32_t	max_height;
+	u_int32_t	step_height;
+};
+.Ed
 .It Dv VIDIOC_S_FMT Fa "struct v4l2_format *"
 Set the data format.
 .Bd -literal
@@ -98,9 +145,16 @@ struct v4l2_format {
 		struct v4l2_sdr_format		sdr;
 		struct v4l2_meta_format		meta;
 		u_int8_t			raw_data[200];
-        } fmt;
+	} fmt;
 };
 .Ed
+.Pp
+Only the
+.Fa pix
+member is used, with
+.Fa type
+set to
+.Dv V4L2_BUF_TYPE_VIDEO_CAPTURE .
 .It Dv VIDIOC_G_FMT Fa "struct v4l2_format *"
 Get the data format.
 .Pp
@@ -126,15 +180,18 @@ Get the current video input.
 .It Dv VIDIOC_S_INPUT Fa "int *"
 Select the current video input.
 .It Dv VIDIOC_REQBUFS Fa "struct v4l2_requestbuffers *"
-Initiate memory mapping or user pointer I/O.
+Allocate buffers for memory mapped I/O.
+Only
+.Dv V4L2_MEMORY_MMAP
+is supported.
 .Bd -literal
 struct v4l2_requestbuffers {
 	u_int32_t	count;
 	u_int32_t	type;
 	u_int32_t	memory;
 	u_int32_t	capabilities;
-	u_Int32_t	flags;
-	u_int32_t	reserved[3];
+	u_int8_t	flags;
+	u_int8_t	reserved[3];
 };
 .Ed
 .It Dv VIDIOC_QUERYBUF Fa "struct v4l2_buffer *"
@@ -161,7 +218,7 @@ struct v4l2_buffer {
 	union {
 		int32_t		request_fd;
 		u_int32_t	reserved;
-	}
+	};
 };
 .Ed
 .It Dv VIDIOC_QBUF Fa "struct v4l2_buffer *"
@@ -170,7 +227,10 @@ Add a buffer to the queue.
 Same structure as for
 .Dv VIDIOC_QUERYBUF .
 .It Dv VIDIOC_DQBUF Fa "struct v4l2_buffer *"
-Remove a buffer from the queue.
+Remove a filled buffer from the queue.
+The buffers must have been mapped with
+.Xr mmap 2
+first.
 .Pp
 Same structure as for
 .Dv VIDIOC_QUERYBUF .
@@ -178,6 +238,7 @@ Same structure as for
 Start video stream.
 .It Dv VIDIOC_STREAMOFF Fa "int *"
 Stop video stream.
+This also frees the buffers and gives up ownership of the device.
 .It Dv VIDIOC_TRY_FMT Fa "struct v4l2_format *"
 Try a data format.
 .Pp
@@ -207,6 +268,9 @@ struct v4l2_frmival_stepwise {
 .Ed
 .It Dv VIDIOC_S_PARM Fa "struct v4l2_streamparm *"
 Set streaming parameters.
+Only the frame interval of a capture stream,
+.Fa timeperframe ,
+is supported.
 .Bd -literal
 struct v4l2_streamparm {
 	u_int32_t	type;
@@ -225,15 +289,6 @@ struct v4l2_captureparm	{
 	u_int32_t	readbuffers;
 	u_int32_t	reserved[4];
 };
-
-struct v4l2_outputparm	{
-	u_int32_t	capability;
-	u_int32_t	outputmode;
-	struct v4l2_fract	timeperframe;
-	u_int32_t	extendedmode;
-	u_int32_t	writebuffers;
-	u_int32_t	reserved[4];
-};
 .Ed
 .It Dv VIDIOC_G_PARM Fa "struct v4l2_streamparm *"
 Get the streaming parameters.
@@ -241,7 +296,7 @@ Get the streaming parameters.
 Same structures as for
 .Dv VIDIOC_S_PARM .
 .It Dv VIDIOC_QUERYCTRL Fa "struct v4l2_queryctrl *"
-Enumerate control items.
+Query a control.
 .Bd -literal
 struct v4l2_queryctrl {
 	u_int32_t	id;
@@ -255,84 +310,43 @@ struct v4l2_queryctrl {
 	u_int32_t	reserved[2];
 };
 .Ed
+.It Dv VIDIOC_G_CTRL Fa "struct v4l2_control *"
+Get the value of a control.
+.Bd -literal
+struct v4l2_control {
+	u_int32_t	id;
+	int32_t		value;
+};
+.Ed
+.It Dv VIDIOC_S_CTRL Fa "struct v4l2_control *"
+Set the value of a control.
+.Pp
+Same structure as for
+.Dv VIDIOC_G_CTRL .
 .El
 .Pp
-Command independent enumerations are:
+The values of the command independent enumerations used by the
+.Nm
+driver are:
 .Bd -literal
 enum v4l2_buf_type {
 	V4L2_BUF_TYPE_VIDEO_CAPTURE = 1,
-	V4L2_BUF_TYPE_VIDEO_OUTPUT = 2,
-	V4L2_BUF_TYPE_VIDEO_OVERLAY = 3,
-	V4L2_BUF_TYPE_VBI_CAPTURE = 4,
-	V4L2_BUF_TYPE_VBI_OUTPUT = 5,
-	V4L2_BUF_TYPE_SLICED_VBI_CAPTURE = 6,
-	V4L2_BUF_TYPE_SLICED_VBI_OUTPUT = 7,
-	V4L2_BUF_TYPE_VIDEO_OUTPUT_OVERLAY = 8,
-	V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE = 9,
-	V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE = 10,
-	V4L2_BUF_TYPE_SDR_CAPTURE = 11,
-	V4L2_BUF_TYPE_SDR_OUTPUT = 12,
-	V4L2_BUF_TYPE_META_CAPTURE = 13,
-	V4L2_BUF_TYPE_META_OUTPUT = 14,
-	/* Deprecated, do not use */
-	V4L2_BUF_TYPE_PRIVATE = 0x80,
 };
 
 enum v4l2_memory {
 	V4L2_MEMORY_MMAP = 1,
-	V4L2_MEMORY_USERPTR = 2,
-	V4L2_MEMORY_OVERLAY = 3,
-	V4L2_MEMORY_DMABUF = 4,
 };
 
 enum v4l2_ctrl_type {
 	V4L2_CTRL_TYPE_INTEGER = 1,
 	V4L2_CTRL_TYPE_BOOLEAN = 2,
 	V4L2_CTRL_TYPE_MENU = 3,
-	V4L2_CTRL_TYPE_BUTTON = 4,
-	V4L2_CTRL_TYPE_INTEGER64 = 5,
-	V4L2_CTRL_TYPE_CTRL_CLASS = 6,
-	V4L2_CTRL_TYPE_STRING = 7,
-	V4L2_CTRL_TYPE_BITMASK = 8,
-	V4L2_CTRL_TYPE_INTEGER_MENU = 9,
-	V4L2_CTRL_COMPOUND_TYPES = 0x0100,
-	V4L2_CTRL_TYPE_U8 = 0x0100,
-	V4L2_CTRL_TYPE_U16 = 0x0101,
-	V4L2_CTRL_TYPE_U32 = 0x0102,
-	V4L2_CTRL_TYPE_AREA = 0x0106,
+};
 
-	/* Compound types are >= 0x0100 */
-	V4L2_CTRL_TYPE_HDR10_CLL_INFO = 0x0110,
-	V4L2_CTRL_TYPE_HDR10_MASTERING_DISPLAY = 0x0111,
-
-	V4L2_CTRL_TYPE_H264_SPS = 0x0200,
-	V4L2_CTRL_TYPE_H264_PPS = 0x0201,
-	V4L2_CTRL_TYPE_H264_SCALING_MATRIX = 0x0202,
-	V4L2_CTRL_TYPE_H264_SLICE_PARAMS = 0x0203,
-	V4L2_CTRL_TYPE_H264_DECODE_PARAMS = 0x0204,
-	V4L2_CTRL_TYPE_H264_PRED_WEIGHTS = 0x0205,
-
-	V4L2_CTRL_TYPE_FWHT_PARAMS = 0x0220,
-
-	V4L2_CTRL_TYPE_VP8_FRAME = 0x0240,
-
-	V4L2_CTRL_TYPE_MPEG2_QUANTISATION = 0x0250,
-	V4L2_CTRL_TYPE_MPEG2_SEQUENCE = 0x0251,
-	V4L2_CTRL_TYPE_MPEG2_PICTURE = 0x0252,
-
-	V4L2_CTRL_TYPE_VP9_COMPRESSED_HDR = 0x0260,
-	V4L2_CTRL_TYPE_VP9_FRAME = 0x0261,
-
-	V4L2_CTRL_TYPE_HEVC_SPS = 0x0270,
-	V4L2_CTRL_TYPE_HEVC_PPS = 0x0271,
-	V4L2_CTRL_TYPE_HEVC_SLICE_PARAMS = 0x0272,
-	V4L2_CTRL_TYPE_HEVC_SCALING_MATRIX = 0x0273,
-	V4L2_CTRL_TYPE_HEVC_DECODE_PARAMS = 0x0274,
-
-	V4L2_CTRL_TYPE_AV1_SEQUENCE = 0x280,
-	V4L2_CTRL_TYPE_AV1_TILE_GROUP_ENTRY = 0x281,
-	V4L2_CTRL_TYPE_AV1_FRAME = 0x282,
-	V4L2_CTRL_TYPE_AV1_FILM_GRAIN = 0x283,
+enum v4l2_frmsizetypes {
+	V4L2_FRMSIZE_TYPE_DISCRETE = 1,
+	V4L2_FRMSIZE_TYPE_CONTINUOUS = 2,
+	V4L2_FRMSIZE_TYPE_STEPWISE = 3,
 };
 
 enum v4l2_frmivaltypes {
@@ -362,34 +376,6 @@ struct v4l2_pix_format {
 	u_int32_t	xfer_func;
 };
 
-struct v4l2_window {
-	struct v4l2_rect	w;
-	u_int32_t		field;
-	u_int32_t		chromakey;
-	struct v4l2_clip	*clips;
-	u_int32_t		clipcount;
-	void			__user *bitmap;
-	u_int8_t		global_alpha;
-};
-
-struct v4l2_vbi_format {
-	u_int32_t		sampling_rate;
-	u_int32_t		offset;
-	u_int32_t		samples_per_line;
-	u_int32_t		sample_format;
-	int32_t			start[2];
-	u_int32_t		count[2];
-	u_int32_t		flags;
-	u_int32_t		reserved[2];
-};
-
-struct v4l2_sliced_vbi_format {
-	u_int16_t	service_set;
-	u_int16_t	service_lines[2][24];
-	u_int32_t	io_size;
-	u_int32_t	reserved[2];
-};
-
 struct v4l2_fract {
 	u_int32_t	numerator;
 	u_int32_t	denominator;
@@ -404,7 +390,7 @@ typedef u_int64_t	v4l2_std_id;
 Video data can be accessed via the
 .Xr read 2
 system call.
-The main iteration for userland applications occurs as follow:
+The main iteration for userland applications occurs as follows:
 .Pp
 .Bl -enum -compact -offset indent
 .It
@@ -439,7 +425,7 @@ They will signal when a frame is ready for reading without blocking.
 Video data can be accessed via the
 .Xr mmap 2
 system call.
-The main iteration for userland applications occurs as follow:
+The main iteration for userland applications occurs as follows:
 .Pp
 .Bl -enum -compact -offset indent
 .It
@@ -471,8 +457,10 @@ Dequeue one buffer via the
 .Dv VIDIOC_DQBUF
 ioctl command.
 If the queue is empty,
-the ioctl will block until a buffer gets queued or an error occurs
-(e.g. a timeout).
+the ioctl will block until a buffer gets queued or an error occurs.
+It gives up with
+.Er EINVAL
+when no frame arrives within 10 seconds.
 .It
 Process video data.
 .It
@@ -483,6 +471,8 @@ ioctl command and start over again with step 6.
 When finished, stop the video stream via the
 .Dv VIDIOC_STREAMOFF
 ioctl command.
+This frees the buffers, so starting a new stream means going back to
+step 2.
 .El
 .Pp
 The
@@ -496,12 +486,31 @@ allowing to call the
 .Dv VIDIOC_DQBUF
 ioctl command without blocking.
 .Sh FILES
-.Bl -tag -width /dev/video -compact
+.Bl -tag -width /dev/videoN -compact
+.It Pa /dev/video Ns Ar N
+video devices
 .It Pa /dev/video
+link to the first video device
+.El
+.Sh ERRORS
+.Bl -tag -width Er
+.It Bq Er EBUSY
+Another process owns the device.
+.It Bq Er EINVAL
+An argument is invalid,
+.Dv VIDIOC_DQBUF
+was called before the buffers were mapped, or no frame arrived in time.
+.It Bq Er ENOTTY
+The ioctl command is unknown.
+.It Bq Er ENXIO
+The device is gone.
+.It Bq Er EOPNOTSUPP
+The underlying video hardware driver does not support the ioctl command.
 .El
 .Sh SEE ALSO
 .Xr video 1 ,
 .Xr ioctl 2 ,
+.Xr utvfu 4 ,
 .Xr uvideo 4
 .Sh HISTORY
 The
