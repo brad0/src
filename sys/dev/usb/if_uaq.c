@@ -968,7 +968,9 @@ uaq_link(struct uaq_softc *sc)
 		    0);
 		uaq_write_1(sc, UAQ_CMD_ACCESS_MAC, UAQ_SFR_ARC_CTRL, 1, 0);
 
-		sc->sc_rxctl = UAQ_SFR_RX_CTL_IPE | UAQ_SFR_RX_CTL_AB;
+		sc->sc_rxctl &= UAQ_SFR_RX_CTL_PRO | UAQ_SFR_RX_CTL_AMALL |
+		    UAQ_SFR_RX_CTL_AM;
+		sc->sc_rxctl |= UAQ_SFR_RX_CTL_IPE | UAQ_SFR_RX_CTL_AB;
 		uaq_write_2(sc, UAQ_CMD_ACCESS_MAC, UAQ_SFR_RX_CTL, 2,
 		    sc->sc_rxctl);
 
