@@ -131,6 +131,9 @@ _initialize_i386obsd_nat (void)
   t->to_pid_to_str = obsd_pid_to_str;
   t->to_find_new_threads = obsd_find_new_threads;
   t->to_wait = obsd_wait;
+  t->to_pid_to_exec_file = obsd_pid_to_exec_file;
+  t->to_insert_exec_catchpoint = obsd_insert_exec_catchpoint;
+  t->to_remove_exec_catchpoint = obsd_remove_exec_catchpoint;
   add_target (t);
 
   /* Support debugging kernel virtual memory images.  */

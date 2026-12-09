@@ -25,5 +25,8 @@
 extern char *obsd_pid_to_str (ptid_t ptid);
 extern void obsd_find_new_threads (void);
 extern ptid_t obsd_wait (ptid_t ptid, struct target_waitstatus *ourstatus);
+extern char *obsd_pid_to_exec_file (int pid);
+extern int obsd_insert_exec_catchpoint (int pid);
+extern int obsd_remove_exec_catchpoint (int pid);
 
 #endif /* obsd-nat.h */

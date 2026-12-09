@@ -48,6 +48,7 @@ inf_ptrace_follow_fork (int follow_child)
 {
   pid_t pid, fpid;
   ptrace_state_t pe;
+  int vforked;
 
   /* FIXME: kettenis/20050720: This stuff should really be passed as
      an argument by our caller.  */
@@ -56,20 +57,30 @@ inf_ptrace_follow_fork (int follow_child)
     struct target_waitstatus status;
 
     get_last_target_status (&ptid, &status);
-    gdb_assert (status.kind == TARGET_WAITKIND_FORKED);
+    gdb_assert (status.kind == TARGET_WAITKIND_FORKED
+		|| status.kind == TARGET_WAITKIND_VFORKED);
 
     pid = ptid_get_pid (ptid);
+    vforked = (status.kind == TARGET_WAITKIND_VFORKED);
   }
 
   if (ptrace (PT_GET_PROCESS_STATE, pid,
 	       (PTRACE_TYPE_ARG3)&pe, sizeof pe) == -1)
     perror_with_name (("ptrace"));
 
-  gdb_assert (pe.pe_report_event == PTRACE_FORK);
+  gdb_assert (pe.pe_report_event == (vforked ? PTRACE_VFORK : PTRACE_FORK));
   fpid = pe.pe_other_pid;
 
   if (follow_child)
     {
+      /* The child of a vfork gets a copy of the parent's memory, but
+	 unlike the child of a fork, it does not stop for the debugger
+	 again before it calls execve(2) or exits, so a breakpoint in
+	 its copy would kill it.  Remove them from it; follow_exec
+	 inserts them again when the child calls execve(2).  */
+      if (vforked)
+	detach_breakpoints (fpid);
+
       inferior_ptid = pid_to_ptid (fpid);
       detach_breakpoints (pid);
 
@@ -155,7 +166,7 @@ inf_ptrace_post_startup_inferior (ptid_t pid)
 
   /* Set the initial event mask.  */
   memset (&pe, 0, sizeof pe);
-  pe.pe_set_event |= PTRACE_FORK;
+  pe.pe_set_event |= PTRACE_FORK | PTRACE_VFORK;
   if (ptrace (PT_SET_EVENT_MASK, ptid_get_pid (pid),
 	      (PTRACE_TYPE_ARG3)&pe, sizeof pe) == -1)
     perror_with_name (("ptrace"));
@@ -243,7 +254,7 @@ inf_ptrace_post_attach (int pid)
 
   /* Set the initial event mask.  */
   memset (&pe, 0, sizeof pe);
-  pe.pe_set_event |= PTRACE_FORK;
+  pe.pe_set_event |= PTRACE_FORK | PTRACE_VFORK;
   if (ptrace (PT_SET_EVENT_MASK, pid,
 	      (PTRACE_TYPE_ARG3)&pe, sizeof pe) == -1)
     perror_with_name (("ptrace"));
@@ -402,6 +413,7 @@ inf_ptrace_wait (ptid_t ptid, struct target_waitstatus *ourstatus)
     {
       ptrace_state_t pe;
       pid_t fpid;
+      int event;
 
       if (ptrace (PT_GET_PROCESS_STATE, pid,
 		  (PTRACE_TYPE_ARG3)&pe, sizeof pe) == -1)
@@ -410,7 +422,12 @@ inf_ptrace_wait (ptid_t ptid, struct target_waitstatus *ourstatus)
       switch (pe.pe_report_event)
 	{
 	case PTRACE_FORK:
-	  ourstatus->kind = TARGET_WAITKIND_FORKED;
+	case PTRACE_VFORK:
+	  event = pe.pe_report_event;
+	  if (event == PTRACE_VFORK)
+	    ourstatus->kind = TARGET_WAITKIND_VFORKED;
+	  else
+	    ourstatus->kind = TARGET_WAITKIND_FORKED;
 	  ourstatus->value.related_pid = pe.pe_other_pid;
 
 	  /* Make sure the other end of the fork is stopped too.  */
@@ -422,7 +439,7 @@ inf_ptrace_wait (ptid_t ptid, struct target_waitstatus *ourstatus)
 		      (PTRACE_TYPE_ARG3)&pe, sizeof pe) == -1)
 	    perror_with_name (("ptrace"));
 
-	  gdb_assert (pe.pe_report_event == PTRACE_FORK);
+	  gdb_assert (pe.pe_report_event == event);
 	  gdb_assert (pe.pe_other_pid == pid);
 	  if (fpid == ptid_get_pid (inferior_ptid))
 	    {
