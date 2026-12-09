@@ -70,6 +70,8 @@ typedef struct ptrace_event {
 } ptrace_event_t;
 
 #define PTRACE_FORK	0x0002	/* Report forks */
+#define PTRACE_VFORK	0x0004	/* Report vforks */
+#define PTRACE_VFORK_DONE 0x0008	/* Report the end of a vfork wait */
 
 #define PT_GET_PROCESS_STATE	14
 

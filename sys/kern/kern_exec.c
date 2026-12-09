@@ -312,6 +312,7 @@ sys_execve(struct proc *p, void *v, register_t *retval)
 	char *env_start;
 #endif
 	struct process *pr = p->p_p;
+	struct process *ppr;
 	long argc, envc;
 	size_t len, sgap, dstsize, pathlen;
 #ifdef MACHINE_STACK_GROWS_UP
@@ -626,10 +627,12 @@ sys_execve(struct proc *p, void *v, register_t *retval)
 
 	atomic_setbits_int(&pr->ps_flags, PS_EXEC);
 	if (pr->ps_flags & PS_PPWAIT) {
+		/* If we're traced, wake up the parent we had before. */
+		ppr = pr->ps_opptr != NULL ? pr->ps_opptr : pr->ps_pptr;
 		atomic_clearbits_int(&pr->ps_flags, PS_PPWAIT);
-		atomic_clearbits_int(&pr->ps_pptr->ps_flags, PS_ISPWAIT);
-		atomic_setbits_int(&pr->ps_pptr->ps_flags, PS_WAITEVENT);
-		wakeup(pr->ps_pptr);
+		atomic_clearbits_int(&ppr->ps_flags, PS_ISPWAIT);
+		atomic_setbits_int(&ppr->ps_flags, PS_WAITEVENT);
+		wakeup(ppr);
 	}
 
 	/*

@@ -257,6 +257,16 @@ This set is formed by OR'ing together the following values:
 .It PTRACE_FORK
 Report
 .Xr fork 2 .
+.It PTRACE_VFORK
+Report
+.Xr vfork 2 .
+The parent stops before it waits for the child.
+.It PTRACE_VFORK_DONE
+Report when the parent of a
+.Xr vfork 2
+stops waiting, because the child has called
+.Xr execve 2
+or exited.
 .El
 .Pp
 A pointer to this structure is passed in
@@ -293,9 +303,15 @@ Where
 .Fa pe_report_event
 is the event being reported.
 If the event being reported is
-.Dv PTRACE_FORK ,
+.Dv PTRACE_FORK
+or
+.Dv PTRACE_VFORK ,
 .Fa pe_other_pid
 will be set to the process ID of the other end of the fork.
+If it is
+.Dv PTRACE_VFORK_DONE ,
+.Fa pe_other_pid
+will be set to the process ID of the child.
 A pointer to this structure is passed in
 .Fa addr .
 The

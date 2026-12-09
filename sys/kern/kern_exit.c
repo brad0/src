@@ -116,7 +116,7 @@ sys___threxit(struct proc *p, void *v, register_t *retval)
 void
 exit1(struct proc *p, int xexit, int xsig, int flags)
 {
-	struct process *pr, *qr, *nqr;
+	struct process *pr, *ppr, *qr, *nqr;
 	struct rusage *rup;
 
 	atomic_setbits_int(&p->p_flag, P_WEXIT);
@@ -143,14 +143,15 @@ exit1(struct proc *p, int xexit, int xsig, int flags)
 		/*
 		 * If parent is waiting for us to exit or exec, PS_PPWAIT
 		 * is set; we wake up the parent early to avoid deadlock.
+		 * If we're traced, the debugger is our parent now, so wake
+		 * up the parent we had before.
 		 */
 		if (pr->ps_flags & PS_PPWAIT) {
+			ppr = pr->ps_opptr != NULL ? pr->ps_opptr : pr->ps_pptr;
 			atomic_clearbits_int(&pr->ps_flags, PS_PPWAIT);
-			atomic_clearbits_int(&pr->ps_pptr->ps_flags,
-			    PS_ISPWAIT);
-			atomic_setbits_int(&pr->ps_pptr->ps_flags,
-			    PS_WAITEVENT);
-			wakeup(pr->ps_pptr);
+			atomic_clearbits_int(&ppr->ps_flags, PS_ISPWAIT);
+			atomic_setbits_int(&ppr->ps_flags, PS_WAITEVENT);
+			wakeup(ppr);
 		}
 
 		/* Wait for concurrent `allprocess' loops */
