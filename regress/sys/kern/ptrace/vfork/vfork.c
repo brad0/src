@@ -32,12 +32,36 @@
 #include <unistd.h>
 
 static void
+cont(pid_t pid)
+{
+	if (ptrace(PT_CONTINUE, pid, (caddr_t)1, 0) == -1)
+		err(1, "PT_CONTINUE %d", pid);
+}
+
+/*
+ * Wait for the process, letting it go on past SIGCHLD from the reaped
+ * child, which a traced process stops for too.
+ */
+static int
+waitnext(pid_t pid)
+{
+	int status;
+
+	for (;;) {
+		if (waitpid(pid, &status, 0) == -1)
+			err(1, "waitpid %d", pid);
+		if (!WIFSTOPPED(status) || WSTOPSIG(status) != SIGCHLD)
+			return status;
+		cont(pid);
+	}
+}
+
+static void
 waitstop(pid_t pid, int sig)
 {
 	int status;
 
-	if (waitpid(pid, &status, 0) == -1)
-		err(1, "waitpid %d", pid);
+	status = waitnext(pid);
 	if (!WIFSTOPPED(status))
 		errx(1, "%d: status 0x%x, not stopped", pid, status);
 	if (WSTOPSIG(status) != sig)
@@ -58,13 +82,6 @@ checkevent(pid_t pid, int event, pid_t other)
 	if (other != -1 && ps.pe_other_pid != other)
 		errx(1, "%d: other pid %d, expected %d", pid,
 		    ps.pe_other_pid, other);
-}
-
-static void
-cont(pid_t pid)
-{
-	if (ptrace(PT_CONTINUE, pid, (caddr_t)1, 0) == -1)
-		err(1, "PT_CONTINUE %d", pid);
 }
 
 static void
@@ -136,8 +153,7 @@ main(int argc, char *argv[])
 
 		cont(pid);
 		cont(cpid);
-		if (waitpid(cpid, &status, 0) == -1)
-			err(1, "waitpid %d", cpid);
+		status = waitnext(cpid);
 		if (!WIFEXITED(status) || WEXITSTATUS(status) != 42)
 			errx(1, "%d: status 0x%x, expected exit 42", cpid,
 			    status);
@@ -150,8 +166,7 @@ main(int argc, char *argv[])
 		cont(pid);
 	}
 
-	if (waitpid(pid, &status, 0) == -1)
-		err(1, "waitpid %d", pid);
+	status = waitnext(pid);
 	if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
 		errx(1, "%d: status 0x%x, expected exit 0", pid, status);
 
