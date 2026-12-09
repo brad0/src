@@ -121,7 +121,6 @@ const int sigprop[NSIG] = {
 
 void setsigvec(struct proc *, int, struct sigaction *);
 
-int proc_trap(struct proc *, int);
 void proc_stop_setup(struct proc *p);
 void proc_stop_finish(struct proc *p);
 

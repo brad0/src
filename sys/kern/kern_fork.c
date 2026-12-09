@@ -84,9 +84,21 @@ void
 fork_return(void *arg)
 {
 	struct proc *p = (struct proc *)arg;
+	struct process *pr = p->p_p;
+	int signum;
 
-	if (p->p_p->ps_flags & PS_TRACED)
-		psignal(p, SIGTRAP);
+	if (pr->ps_flags & PS_TRACED) {
+		/*
+		 * The child of a vfork doesn't stop for signals while
+		 * its parent waits for it, so stop for the debugger here.
+		 */
+		if (pr->ps_flags & PS_PPWAIT) {
+			signum = proc_trap(p, SIGTRAP);
+			if (signum != 0)
+				psignal(p, signum);
+		} else
+			psignal(p, SIGTRAP);
+	}
 
 	child_return(p);
 }
@@ -108,8 +120,36 @@ sys_fork(struct proc *p, void *v, register_t *retval)
 int
 sys_vfork(struct proc *p, void *v, register_t *retval)
 {
-	return fork1(p, FORK_VFORK|FORK_PPWAIT, child_return, NULL,
-	    retval, NULL);
+	void (*func)(void *) = child_return;
+	int flags;
+
+	flags = FORK_VFORK|FORK_PPWAIT;
+	if (p->p_p->ps_ptmask & PTRACE_VFORK) {
+		flags |= FORK_PTRACE;
+		func = fork_return;
+	}
+	return fork1(p, flags, func, NULL, retval, NULL);
+}
+
+/*
+ * Stop for the debugger to report a vfork event, the same way a
+ * SIGTRAP would stop us, and deliver the signal we are continued
+ * with, if any.
+ */
+static void
+fork_ptrace_stop(struct proc *p, int event, pid_t other)
+{
+	struct process *pr = p->p_p;
+	int signum;
+
+	mtx_enter(&pr->ps_mtx);
+	pr->ps_ptstat.pe_report_event = event;
+	pr->ps_ptstat.pe_other_pid = other;
+	mtx_leave(&pr->ps_mtx);
+
+	signum = proc_trap(p, SIGTRAP);
+	if (signum != 0)
+		psignal(p, signum);
 }
 
 int
@@ -356,6 +396,7 @@ fork1(struct proc *curp, int flags, void (*func)(void *), void *arg,
 	struct proc *p;
 	uid_t uid = curp->p_ucred->cr_ruid;
 	struct vmspace *vm;
+	pid_t pid;
 	int count, maxprocess_local;
 	vaddr_t uaddr;
 	int error;
@@ -470,6 +511,9 @@ fork1(struct proc *curp, int flags, void (*func)(void *), void *arg,
 			pr->ps_ptstat.pe_report_event = PTRACE_FORK;
 			curpr->ps_ptstat.pe_other_pid = pr->ps_pid;
 			pr->ps_ptstat.pe_other_pid = curpr->ps_pid;
+		} else if (flags & FORK_VFORK) {
+			pr->ps_ptstat.pe_report_event = PTRACE_VFORK;
+			pr->ps_ptstat.pe_other_pid = curpr->ps_pid;
 		}
 	}
 	mtx_leave(&pr->ps_mtx);
@@ -518,6 +562,23 @@ fork1(struct proc *curp, int flags, void (*func)(void *), void *arg,
 		*rnewprocp = p;
 
 	/*
+	 * Let the child finish exiting.  It may do so while we are
+	 * stopped for the debugger below.
+	 */
+	pid = pr->ps_pid;
+	refcnt_rele_wake(&pr->ps_refcnt);
+
+	/*
+	 * If we're tracing the child of a vfork, stop for the debugger
+	 * before we wait for the child.  The child shares our address
+	 * space, so the debugger has to know about it before the child
+	 * runs.
+	 */
+	if ((flags & (FORK_VFORK | FORK_PTRACE)) == (FORK_VFORK | FORK_PTRACE) &&
+	    (curpr->ps_flags & PS_TRACED))
+		fork_ptrace_stop(curp, PTRACE_VFORK, pid);
+
+	/*
 	 * Preserve synchronization semantics of vfork.  If waiting for
 	 * child to exec or exit, set PS_PPWAIT on child and PS_ISPWAIT
 	 * on ourselves, and sleep on our process for the latter flag
@@ -529,18 +590,25 @@ fork1(struct proc *curp, int flags, void (*func)(void *), void *arg,
 			tsleep_nsec(curpr, PWAIT, "ppwait", INFSLP);
 
 	/*
-	 * If we're tracing the child, alert the parent too.
+	 * Tell the debugger that the child no longer uses our address
+	 * space.
 	 */
-	if ((flags & FORK_PTRACE) && (curpr->ps_flags & PS_TRACED))
+	if ((flags & FORK_PPWAIT) && (curpr->ps_flags & PS_TRACED) &&
+	    (curpr->ps_ptmask & PTRACE_VFORK_DONE))
+		fork_ptrace_stop(curp, PTRACE_VFORK_DONE, pid);
+
+	/*
+	 * If we're tracing the child of a fork, alert the parent too.
+	 */
+	if ((flags & (FORK_FORK | FORK_PTRACE)) == (FORK_FORK | FORK_PTRACE) &&
+	    (curpr->ps_flags & PS_TRACED))
 		psignal(curp, SIGTRAP);
 
 	/*
 	 * Return child pid to parent process
 	 */
 	if (retval != NULL)
-		*retval = pr->ps_pid;
-
-	refcnt_rele_wake(&pr->ps_refcnt);
+		*retval = pid;
 
 	return (0);
 }
