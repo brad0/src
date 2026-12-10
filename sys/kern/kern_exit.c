@@ -54,6 +54,7 @@
 #include <sys/ktrace.h>
 #include <sys/pool.h>
 #include <sys/mutex.h>
+#include <sys/futex.h>
 #ifdef SYSVSEM
 #include <sys/sem.h>
 #endif
@@ -102,6 +103,8 @@ sys___threxit(struct proc *p, void *v, register_t *retval)
 		pid_t zero = 0;
 		if (copyout(&zero, SCARG(uap, notdead), sizeof(zero)))
 			psignal(p, SIGSEGV);
+		else
+			futex_wakeup_all(p, (uint32_t *)SCARG(uap, notdead));
 	}
 	exit1(p, 0, 0, EXIT_THREAD);
 

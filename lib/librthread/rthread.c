@@ -43,6 +43,7 @@
 #include "cancel.h"		/* in libc/include */
 #include "rthread.h"
 #include "rthread_cb.h"
+#include "synch.h"
 
 /*
  * Call nonstandard functions via names in the reserved namespace:
@@ -306,8 +307,19 @@ pthread_join(pthread_t thread, void **retval)
 		e = EINVAL;
 	else if ((e = _sem_wait(&thread->donesem, 0, NULL,
 	    &self->delayed_cancel)) == 0) {
+		pid_t tid;
+
 		if (retval)
 			*retval = thread->retval;
+
+		/*
+		 * The thread posts donesem just before it calls __threxit(2),
+		 * so it may not be gone yet.  Wait until the kernel clears
+		 * its tid.
+		 */
+		while ((tid = thread->tib->tib_tid) != 0)
+			_twait((volatile uint32_t *)&thread->tib->tib_tid,
+			    tid, CLOCK_REALTIME, NULL);
 
 		/*
 		 * We should be the last having a ref to this thread,

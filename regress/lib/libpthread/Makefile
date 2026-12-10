@@ -17,7 +17,7 @@ SUBDIR+= barrier blocked_shutdown \
 	 earlysig errno execve fork \
 	 group malloc_duel netdb pcap poll preemption preemption_float \
 	 pthread_atfork pthread_cond_timedwait pthread_create \
-	 pthread_join pthread_kill pthread_mutex \
+	 pthread_join pthread_join_exit pthread_kill pthread_mutex \
 	 pthread_once pthread_rwlock pthread_rwlock2 pthread_specific \
 	 readdir restart \
 	 select semaphore setjmp sigdeliver siginfo \

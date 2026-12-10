@@ -438,6 +438,18 @@ futex_requeue(struct proc *p, uint32_t *uaddr, uint32_t n,
 }
 
 /*
+ * Wakeup all threads sleeping on a futex at address ``uaddr'', for the
+ * kernel itself.
+ */
+void
+futex_wakeup_all(struct proc *p, uint32_t *uaddr)
+{
+	register_t retval;
+
+	futex_wake(p, uaddr, UINT32_MAX, 0, &retval);
+}
+
+/*
  * Wakeup at most ``n'' sibling threads sleeping on a futex at address
  * ``uaddr''.
  */
