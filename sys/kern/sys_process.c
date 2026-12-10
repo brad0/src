@@ -129,6 +129,8 @@ sys_ptrace(struct proc *p, void *v, register_t *retval)
 #ifdef PT_STEP
 	case PT_STEP:
 #endif
+	case PT_SUSPEND:
+	case PT_RESUME:
 		/* control operations do no copyin/out; dispatch directly */
 		return ptrace_ctrl(p, req, pid, uaddr, data);
 
@@ -327,6 +329,16 @@ ptrace_ctrl(struct proc *p, int req, pid_t pid, caddr_t addr, int data)
 		mtx_leave(&tr->ps_mtx);
 		memset(&tr->ps_ptstat, 0, sizeof(tr->ps_ptstat));
 		return 0;
+
+	/* calls that only operate on a thread ID */
+	case PT_SUSPEND:
+	case PT_RESUME:
+		if (pid <= THREAD_PID_OFFSET ||
+		    (tr = process_tprfind(pid, &t)) == NULL) {
+			error = ESRCH;
+			goto fail;
+		}
+		break;
 
 	/* calls that only operate on the PID */
 	case PT_KILL:
@@ -539,8 +551,20 @@ ptrace_ctrl(struct proc *p, int req, pid_t pid, caddr_t addr, int data)
 
 	case PT_KILL:
 		/* just send the process a KILL signal. */
+		mtx_enter(&tr->ps_mtx);
+		process_unsuspend(tr);
+		mtx_leave(&tr->ps_mtx);
 		data = SIGKILL;
 		goto sendsig;	/* in PT_DETACH, above. */
+
+	case PT_SUSPEND:
+		/* Keep the thread stopped when the process is continued. */
+		atomic_setbits_int(&t->p_flag, P_TRACESUSP);
+		break;
+
+	case PT_RESUME:
+		atomic_clearbits_int(&t->p_flag, P_TRACESUSP);
+		break;
 
 	case PT_ATTACH:
 		/*

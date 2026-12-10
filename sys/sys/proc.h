@@ -463,6 +463,7 @@ struct proc {
 #define	P_TIMEOUTRAN	0x00000800	/* Timeout handler has finished. */
 #define	P_TRACESINGLE	0x00001000	/* Ptrace: keep single threaded. */
 #define	P_WEXIT		0x00002000	/* Working on exiting. */
+#define	P_TRACESUSP	0x00004000	/* Ptrace: suspended by debugger. */
 #define	P_OWEUPC	0x00008000	/* Owe proc an addupc() at next ast. */
 #define	P_SUSPSINGLE	0x00080000	/* Need to stop for single threading. */
 #define	P_THREAD	0x04000000	/* Only a thread, not a real process */
@@ -473,7 +474,8 @@ struct proc {
     ("\20" "\01INKTR" "\02PROFPEND" "\03ALRMPEND" "\04SIGSUSPEND" \
      "\05CANTSLEEP" "\06INSCHED" "\010SINTR" "\012SYSTEM" "\013TIMEOUT" \
      "\014TIMEOUTRAN" \
-     "\015TRACESINGLE" "\016WEXIT" "\020OWEUPC" "\024SUSPSINGLE" \
+     "\015TRACESINGLE" "\016WEXIT" "\017TRACESUSP" "\020OWEUPC" \
+     "\024SUSPSINGLE" \
      "\033THREAD" "\034SUSPSIG" "\037CPUPEG")
 
 #define	THREAD_PID_OFFSET	100000

@@ -816,7 +816,23 @@ process_untrace(struct process *pr)
 	/* not being traced any more */
 	pr->ps_opptr = NULL;
 	atomic_clearbits_int(&pr->ps_flags, PS_TRACED);
+	process_unsuspend(pr);
 	process_reparent(pr, ppr ? ppr : initprocess);
+}
+
+/*
+ * Let the threads suspended by the debugger run again when the
+ * process is continued.
+ */
+void
+process_unsuspend(struct process *pr)
+{
+	struct proc *q;
+
+	MUTEX_ASSERT_LOCKED(&pr->ps_mtx);
+
+	TAILQ_FOREACH(q, &pr->ps_threads, p_thr_link)
+		atomic_clearbits_int(&q->p_flag, P_TRACESUSP);
 }
 
 void

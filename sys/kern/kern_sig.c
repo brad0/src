@@ -984,6 +984,10 @@ ptsignal_locked(struct proc *p, int signum, enum signal_type type)
 				if (q->p_flag & P_WEXIT)
 					continue;
 
+				/* skip threads suspended by the debugger */
+				if (q->p_flag & P_TRACESUSP)
+					continue;
+
 				/* skip threads that have the signal blocked */
 				tmpmask = READ_ONCE(q->p_sigmask);
 				if ((tmpmask & mask) != 0)
@@ -1543,6 +1547,21 @@ proc_trap(struct proc *p, int signum)
 		SCHED_UNLOCK();
 	}
 	atomic_clearbits_int(&p->p_flag, P_TRACESINGLE);
+
+	/*
+	 * If the debugger suspended this thread, stay stopped while the
+	 * other threads run, until the debugger resumes it and continues
+	 * the process.  Stop waiting if the process is single threading,
+	 * e.g. to exit.
+	 */
+	while (ISSET(p->p_flag, P_TRACESUSP) && pr->ps_single == NULL) {
+		SCHED_LOCK();
+		atomic_setbits_int(&p->p_flag, P_SUSPSIG);
+		proc_stop_setup(p);
+		SCHED_UNLOCK();
+		proc_stop_finish(p);
+		atomic_clearbits_int(&p->p_flag, P_SUSPSIG);
+	}
 	mtx_leave(&pr->ps_mtx);
 
 	return signum;
@@ -1566,6 +1585,9 @@ process_continue(struct process *pr, int flag)
 		if (q == p)
 			continue;
 		if (!ISSET(q->p_flag, flag))
+			continue;
+		/* Threads suspended by the debugger stay stopped. */
+		if (flag == P_SUSPSIG && ISSET(q->p_flag, P_TRACESUSP))
 			continue;
 		atomic_clearbits_int(&q->p_flag, flag);
 

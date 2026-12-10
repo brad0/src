@@ -355,6 +355,27 @@ The
 .Fa data
 argument should be set to
 .Li sizeof(struct ptrace_siginfo) .
+.It Dv PT_SUSPEND
+This request suspends the thread whose thread ID is given in
+.Fa pid ,
+which must be stopped.
+The thread stays stopped when the traced process is continued, while
+its other threads run.
+The
+.Fa addr
+and
+.Fa data
+arguments are ignored.
+.It Dv PT_RESUME
+This request is the converse of
+.Dv PT_SUSPEND ;
+the thread runs again the next time the traced process is continued.
+The
+.Fa addr
+and
+.Fa data
+arguments are ignored.
+Threads are also resumed when the traced process is detached or killed.
 .El
 .Pp
 Additionally, machine-specific requests can exist.

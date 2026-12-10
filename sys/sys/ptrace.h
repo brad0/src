@@ -98,6 +98,9 @@ typedef struct ptrace_siginfo {
 	pid_t		psi_tid;
 } ptrace_siginfo_t;
 
+#define PT_SUSPEND		18
+#define PT_RESUME		19
+
 #define	PT_FIRSTMACH	32	/* for machine-specific requests */
 #include <machine/ptrace.h>	/* machine-specific requests, if any */
 
@@ -118,6 +121,7 @@ struct fpreg;
 
 void	process_reparent(struct process *_child, struct process *_newparent);
 void	process_untrace(struct process *_tr);
+void	process_unsuspend(struct process *_tr);
 #ifdef PT_GETFPREGS
 int	process_read_fpregs(struct proc *_t, struct fpreg *);
 #endif
