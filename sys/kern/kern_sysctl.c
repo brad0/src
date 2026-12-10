@@ -46,6 +46,7 @@
 #include <sys/malloc.h>
 #include <sys/pool.h>
 #include <sys/proc.h>
+#include <sys/ptrace.h>
 #include <sys/resourcevar.h>
 #include <sys/signalvar.h>
 #include <sys/fcntl.h>
@@ -2601,16 +2602,15 @@ sysctl_proc_vmmap(int *name, u_int namelen, void *oldp, size_t *oldlenp,
 			goto free;
 		}
 
-#if 1
-		/* XXX Allow only root for now */
-		if ((error = suser(cp)) != 0)
-			goto free;
-#else
-		/* Only owner or root can get vmmap */
-		if (findpr->ps_ucred->cr_uid != cp->p_ucred->cr_uid &&
+		/*
+		 * Only root or the process tracing it can get the vmmap.
+		 * The tracer can already read the memory with PT_IO.
+		 */
+		if ((!ISSET(findpr->ps_flags, PS_TRACED) ||
+		    findpr->ps_pptr != cp->p_p ||
+		    process_checkioperm(cp, findpr) != 0) &&
 		    (error = suser(cp)) != 0)
 			goto free;
-#endif
 	} else {
 		/* Only root can get kernel_map */
 		if ((error = suser(cp)) != 0)
