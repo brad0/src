@@ -770,31 +770,40 @@ sys_waitid(struct proc *q, void *v, register_t *retval)
 void
 proc_finish_wait(struct proc *waiter, struct process *pr)
 {
-	struct process *tr;
+	struct process *tr = NULL;
 	struct rusage *rup;
 
 	/*
 	 * If we got the child via a ptrace 'attach',
-	 * we need to give it back to the old parent.
+	 * we need to give it back to the old parent,
+	 * unless the old parent doesn't want zombies.
 	 */
 	mtx_enter(&pr->ps_mtx);
 	if (pr->ps_opptr != NULL && (pr->ps_opptr != pr->ps_pptr)) {
 		tr = pr->ps_opptr;
 		pr->ps_opptr = NULL;
 		atomic_clearbits_int(&pr->ps_flags, PS_TRACED);
-		process_reparent(pr, tr);
-		mtx_leave(&pr->ps_mtx);
-		prsignal(tr, SIGCHLD);
+		if ((tr->ps_sigacts->ps_sigflags & SAS_NOCLDWAIT) == 0) {
+			process_reparent(pr, tr);
+			mtx_leave(&pr->ps_mtx);
+			prsignal(tr, SIGCHLD);
+			atomic_setbits_int(&tr->ps_flags, PS_WAITEVENT);
+			wakeup(tr);
+			return;
+		}
+	}
+	mtx_leave(&pr->ps_mtx);
+	scheduler_wait_hook(waiter, pr->ps_mainproc);
+	rup = &waiter->p_p->ps_cru;
+	ruadd(rup, pr->ps_ru);
+	LIST_REMOVE(pr, ps_list);	/* off zombprocess */
+	freepid(pr->ps_pid);
+	process_zap(pr);
+
+	/* Let a wait4() in the old parent see that the child is gone. */
+	if (tr != NULL) {
 		atomic_setbits_int(&tr->ps_flags, PS_WAITEVENT);
 		wakeup(tr);
-	} else {
-		mtx_leave(&pr->ps_mtx);
-		scheduler_wait_hook(waiter, pr->ps_mainproc);
-		rup = &waiter->p_p->ps_cru;
-		ruadd(rup, pr->ps_ru);
-		LIST_REMOVE(pr, ps_list);	/* off zombprocess */
-		freepid(pr->ps_pid);
-		process_zap(pr);
 	}
 }
 
