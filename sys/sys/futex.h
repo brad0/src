@@ -26,6 +26,9 @@ __BEGIN_DECLS
 int futex(volatile uint32_t *, int, int, const struct timespec *,
     volatile uint32_t *);
 __END_DECLS
+#else
+struct proc;
+void	futex_wakeup_all(struct proc *, uint32_t *);
 #endif /* ! _KERNEL */
 
 #define	FUTEX_OP_MASK		0x007f
