@@ -1508,6 +1508,16 @@ proc_trap(struct proc *p, int signum)
 	 */
 	proc_suspend_check_locked(p, 0);
 
+	/*
+	 * The debugger may have detached while we waited.  Then there
+	 * is nobody to report to, so don't stop; the caller sees that
+	 * the process is no longer traced and drops the signal.
+	 */
+	if ((pr->ps_flags & PS_TRACED) == 0) {
+		mtx_leave(&pr->ps_mtx);
+		return signum;
+	}
+
 	atomic_setbits_int(&pr->ps_flags, PS_STOPPING);
 	SCHED_LOCK();
 	process_stop(pr, P_SUSPSIG, SINGLE_SUSPEND);
