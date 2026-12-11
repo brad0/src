@@ -530,7 +530,10 @@ void X86FrameLowering::emitCalleeSavedFrameMoves(
 
   // Calculate offsets.
   for (const CalleeSavedInfo &I : CSI) {
-    int64_t Offset = MFI.getObjectOffset(I.getFrameIdx());
+    // The callee-saved registers are pushed below the arguments saved by
+    // -msave-args.
+    int64_t Offset = MFI.getObjectOffset(I.getFrameIdx()) -
+                     X86FI->getSaveArgSize();
     MCRegister Reg = I.getReg();
     unsigned DwarfReg = MRI->getDwarfRegNum(Reg, true);
 
@@ -1902,6 +1905,33 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
               .addReg(StackPtr)
               .setMIFlag(MachineInstr::FrameSetup);
 
+        if (NeedsDwarfCFI) {
+          if (ArgBaseReg.isValid()) {
+            SmallString<64> CfaExpr;
+            CfaExpr.push_back(dwarf::DW_CFA_expression);
+            uint8_t buffer[16];
+            unsigned DwarfReg = TRI->getDwarfRegNum(MachineFramePtr, true);
+            CfaExpr.append(buffer, buffer + encodeULEB128(DwarfReg, buffer));
+            CfaExpr.push_back(2);
+            CfaExpr.push_back((uint8_t)(dwarf::DW_OP_breg0 + DwarfReg));
+            CfaExpr.push_back(0);
+            // DW_CFA_expression: reg5 DW_OP_breg5 +0
+            BuildCFI(MBB, MBBI, DL,
+                     MCCFIInstruction::createEscape(nullptr, CfaExpr.str()),
+                     MachineInstr::FrameSetup);
+          } else {
+            // Mark effective beginning of when frame pointer becomes valid.
+            // Define the current CFA to use the EBP/RBP register.
+            unsigned DwarfFramePtr = TRI->getDwarfRegNum(MachineFramePtr, true);
+            BuildCFI(
+                MBB, MBBI, DL,
+                MCCFIInstruction::createDefCfaRegister(nullptr, DwarfFramePtr),
+                MachineInstr::FrameSetup);
+          }
+        }
+
+      // Push the arguments once the CFA is based on the frame pointer, so
+      // that the CFA stays correct while they are pushed.
       if (SaveArgs && !Fn.arg_empty()) {
         ArrayRef<MCPhysReg> GPRs =
           get64BitArgumentGPRs(Fn.getCallingConv(), STI);
@@ -1938,31 +1968,6 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
         //dlg MFI.setStackSize(StackSize);
         X86FI->setSaveArgSize(SaveSize);
       }
-
-        if (NeedsDwarfCFI) {
-          if (ArgBaseReg.isValid()) {
-            SmallString<64> CfaExpr;
-            CfaExpr.push_back(dwarf::DW_CFA_expression);
-            uint8_t buffer[16];
-            unsigned DwarfReg = TRI->getDwarfRegNum(MachineFramePtr, true);
-            CfaExpr.append(buffer, buffer + encodeULEB128(DwarfReg, buffer));
-            CfaExpr.push_back(2);
-            CfaExpr.push_back((uint8_t)(dwarf::DW_OP_breg0 + DwarfReg));
-            CfaExpr.push_back(0);
-            // DW_CFA_expression: reg5 DW_OP_breg5 +0
-            BuildCFI(MBB, MBBI, DL,
-                     MCCFIInstruction::createEscape(nullptr, CfaExpr.str()),
-                     MachineInstr::FrameSetup);
-          } else {
-            // Mark effective beginning of when frame pointer becomes valid.
-            // Define the current CFA to use the EBP/RBP register.
-            unsigned DwarfFramePtr = TRI->getDwarfRegNum(MachineFramePtr, true);
-            BuildCFI(
-                MBB, MBBI, DL,
-                MCCFIInstruction::createDefCfaRegister(nullptr, DwarfFramePtr),
-                MachineInstr::FrameSetup);
-          }
-        }
 
         if (NeedsWinFPO) {
           // .cv_fpo_setframe $FramePtr
