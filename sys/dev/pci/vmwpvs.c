@@ -35,7 +35,7 @@
 /* pushbuttons */
 #define VMWPVS_OPENINGS		64 /* according to the linux driver */
 #define VMWPVS_RING_PAGES	2
-#define VMWPVS_MAXSGL		(MAXPHYS / PAGE_SIZE)
+#define VMWPVS_MAXSGL		(MAXPHYS / PAGE_SIZE + 1)
 #define VMWPVS_SENSELEN		roundup(sizeof(struct scsi_sense_data), 16)
 
 /* "chip" definitions */
@@ -270,7 +270,7 @@ struct vmwpvs_dmamem {
 
 struct vmwpvs_sgl {
 	struct vmwpvs_sge	list[VMWPVS_MAXSGL];
-} __packed;
+} __packed __aligned(512);
 
 struct vmwpvs_ccb {
 	SIMPLEQ_ENTRY(vmwpvs_ccb)
