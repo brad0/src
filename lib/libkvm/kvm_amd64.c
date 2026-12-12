@@ -75,6 +75,7 @@ int
 _kvm_initvtop(kvm_t *kd)
 {
 	struct nlist nl[3];
+	vaddr_t base, end;
 
 	nl[0].n_name = "pmap_direct_base";
 	nl[1].n_name = "pmap_direct_end";
@@ -85,15 +86,18 @@ _kvm_initvtop(kvm_t *kd)
 		return (-1);
 	}
 
-	if (_kvm_pread(kd, kd->pmfd, &pmap_direct_base,
-	    sizeof pmap_direct_base,
-	    _kvm_pa2off(kd, nl[0].n_value)) != sizeof pmap_direct_base)
+	/*
+	 * These are kernel virtual addresses, so read them through the page
+	 * tables.  The direct map is not known until they are read.
+	 */
+	pmap_direct_base = pmap_direct_end = 0;
+
+	if (kvm_read(kd, nl[0].n_value, &base, sizeof base) != sizeof base ||
+	    kvm_read(kd, nl[1].n_value, &end, sizeof end) != sizeof end)
 		return (-1);
 
-	if (_kvm_pread(kd, kd->pmfd, &pmap_direct_end,
-	    sizeof pmap_direct_end,
-	    _kvm_pa2off(kd, nl[1].n_value)) != sizeof pmap_direct_end)
-		return (-1);
+	pmap_direct_base = base;
+	pmap_direct_end = end;
 
 	return (0);
 }
@@ -117,7 +121,7 @@ _kvm_kvatop(kvm_t *kd, u_long va, paddr_t *pa)
 
 	page_off = va & (kd->nbpg - 1);
 
-	if (va >= pmap_direct_base && va <= pmap_direct_end) {
+	if (va >= pmap_direct_base && va < pmap_direct_end) {
 		*pa = va - pmap_direct_base;
 		return (int)(kd->nbpg - page_off);
 	}
