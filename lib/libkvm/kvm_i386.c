@@ -97,7 +97,7 @@ struct vmstate {
 };
 
 #define pdei(vm,VA)	(((VA) & (vm)->PD_mask) >> (vm)->PD_shift)
-#define ptei(vm,VA)	(((VA) & (vm)->PT_mask) >> PAGE_SHIFT)
+#define ptei(vm,VA)	(((VA) & (vm)->PT_mask) >> (vm)->PG_shift)
 
 void
 _kvm_freevtop(kvm_t *kd)
