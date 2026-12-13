@@ -4912,6 +4912,7 @@ END(cpu_switchto)
 ENTRY(snapshot)
 	rdpr	%pstate, %o1		! save psr
 	stx	%o6, [%o0 + PCB_SP]	! save sp
+	stx	%o7, [%o0 + PCB_PC]	! save pc
 	rdpr	%pil, %o2
 	sth	%o1, [%o0 + PCB_PSTATE]
 	rdpr	%cwp, %o3
