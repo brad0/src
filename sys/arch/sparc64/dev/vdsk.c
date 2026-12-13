@@ -85,6 +85,8 @@ struct vd_attr_info {
 #define VD_OP_SET_ACCESS	0x10
 #define VD_OP_GET_CAPACITY	0x11
 
+#define VD_MAX_COOKIES		(MAXPHYS / PAGE_SIZE + 1)
+
 struct vd_desc {
 	struct vio_dring_hdr	hdr;
 	uint64_t		req_id;
@@ -96,7 +98,7 @@ struct vd_desc {
 	uint64_t		size;
 	uint32_t		ncookies;
 	uint32_t		_reserved2;
-	struct ldc_cookie	cookie[MAXPHYS / PAGE_SIZE];
+	struct ldc_cookie	cookie[VD_MAX_COOKIES];
 };
 
 #define VD_SLICE_NONE		0xff
@@ -118,7 +120,7 @@ void	vdsk_dring_free(bus_dma_tag_t, struct vdsk_dring *);
 #define VDSK_MINOR	1
 
 struct vdsk_soft_desc {
-	int		vsd_map_idx[MAXPHYS / PAGE_SIZE];
+	int		vsd_map_idx[VD_MAX_COOKIES];
 	struct scsi_xfer *vsd_xs;
 	int		vsd_ncookies;
 };
@@ -1056,7 +1058,7 @@ vdsk_submit_cmd(struct scsi_xfer *xs)
 	len = xs->datalen;
 	va = (vaddr_t)xs->data;
 	while (len > 0) {
-		KASSERT(ncookies < MAXPHYS / PAGE_SIZE);
+		KASSERT(ncookies < VD_MAX_COOKIES);
 		pmap_extract(pmap_kernel(), va, &pa);
 		while (map->lm_slot[map->lm_next].entry != 0) {
 			map->lm_next++;
