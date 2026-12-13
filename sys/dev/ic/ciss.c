@@ -67,10 +67,11 @@ struct cfdriver ciss_cd = {
 };
 
 void	ciss_scsi_cmd(struct scsi_xfer *xs);
+void	ciss_minphys(struct buf *, struct scsi_link *);
 int	ciss_scsi_ioctl(struct scsi_link *, u_long, caddr_t, int);
 
 const struct scsi_adapter ciss_switch = {
-	ciss_scsi_cmd, NULL, NULL, NULL, ciss_scsi_ioctl
+	ciss_scsi_cmd, ciss_minphys, NULL, NULL, ciss_scsi_ioctl
 };
 
 #if NBIO > 0
@@ -213,8 +214,8 @@ ciss_attach(struct ciss_softc *sc)
 
 	sc->maxcmd = sc->cfg.maxcmd;
 	sc->maxsg = sc->cfg.maxsg;
-	if (sc->maxsg > MAXPHYS / PAGE_SIZE)
-		sc->maxsg = MAXPHYS / PAGE_SIZE;
+	if (sc->maxsg > MAXPHYS / PAGE_SIZE + 1)
+		sc->maxsg = MAXPHYS / PAGE_SIZE + 1;
 	i = sizeof(struct ciss_ccb) +
 	    sizeof(ccb->ccb_cmd.sgl[0]) * (sc->maxsg - 1);
 	for (sc->ccblen = 0x10; sc->ccblen < i; sc->ccblen <<= 1)
@@ -251,7 +252,10 @@ ciss_attach(struct ciss_softc *sc)
 	SLIST_INIT(&sc->sc_free_ccb);
 	mtx_init(&sc->sc_free_ccb_mtx, IPL_BIO);
 
-	maxfer = sc->maxsg * PAGE_SIZE;
+	/* A page aligned transfer needs one segment per page. */
+	maxfer = MIN(MAXPHYS, sc->maxsg * PAGE_SIZE);
+	/* An unaligned transfer can need one more. */
+	sc->maxxfer = MIN(MAXPHYS, (sc->maxsg - 1) * PAGE_SIZE);
 	for (i = 0; total; i++, total -= sc->ccblen) {
 		ccb = sc->ccbs + i * sc->ccblen;
 		cmd = &ccb->ccb_cmd;
@@ -826,6 +830,16 @@ ciss_sync(struct ciss_softc *sc)
 	CISS_UNLOCK_SCRATCH(sc, lock);
 
 	return rv;
+}
+
+void
+ciss_minphys(struct buf *bp, struct scsi_link *link)
+{
+	struct ciss_softc *sc = link->bus->sb_adapter_softc;
+
+	if (bp->b_bcount > sc->maxxfer)
+		bp->b_bcount = sc->maxxfer;
+	minphys(bp);
 }
 
 void

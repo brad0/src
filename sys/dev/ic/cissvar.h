@@ -36,7 +36,7 @@ struct ciss_softc {
 
 	u_int	sc_flags;
 #define	CISS_BIO	0x0001
-	int ccblen, maxcmd, maxsg, nbus, ndrives, maxunits;
+	int ccblen, maxcmd, maxsg, maxxfer, nbus, ndrives, maxunits;
 	struct ciss_ccb_list sc_free_ccb;
 	struct mutex	sc_free_ccb_mtx;
 	struct scsi_iopool sc_iopool;
