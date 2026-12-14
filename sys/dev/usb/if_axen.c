@@ -1203,7 +1203,7 @@ axen_encap(struct axen_softc *sc, struct mbuf *m, int idx)
 
 	if ((length % boundary) == 0) {
 		hdr.plen = 0x0;
-		hdr.gso |= 0x80008000;  /* enable padding */
+		hdr.gso |= htole32(0x80008000);  /* enable padding */
 		memcpy(c->axen_buf + length, &hdr, sizeof(hdr));
 		length += sizeof(hdr);
 	}
