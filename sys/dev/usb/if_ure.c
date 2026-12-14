@@ -3627,13 +3627,19 @@ ure_decap(struct ure_softc *sc, struct ure_chain *c, uint32_t len)
 
 		len -= hdrsize;
 		DPRINTFN(4, ("next packet is %d bytes\n", pktlen));
+		if (pktlen < ETHER_HDR_LEN + ETHER_CRC_LEN) {
+			DPRINTF(("packet too short\n"));
+			ifp->if_ierrors++;
+			break;
+		}
 		if (pktlen > len) {
 			DPRINTF(("not enough bytes left for next packet\n"));
 			ifp->if_ierrors++;
 			break;
 		}
 
-		len -= roundup(pktlen, align);
+		/* The last packet may not be padded out to the alignment. */
+		len -= min(len, roundup(pktlen, align));
 		buf += hdrsize;
 
 		m = m_devget(buf, pktlen - ETHER_CRC_LEN, ETHER_ALIGN);
