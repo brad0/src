@@ -898,7 +898,7 @@ axen_rxeof(struct usbd_xfer *xfer, void *priv, usbd_status status)
 	u_int32_t		rx_hdr, pkt_hdr;
 	u_int32_t		*hdr_p;
 	u_int16_t		hdr_offset, pkt_count;
-	size_t			pkt_len;
+	size_t			pkt_len, data_len;
 	size_t			temp;
 	int			padlen, s;
 
@@ -924,7 +924,8 @@ axen_rxeof(struct usbd_xfer *xfer, void *priv, usbd_status status)
 
 	usbd_get_xfer_status(xfer, NULL, NULL, &total_len, NULL);
 
-	if (total_len < sizeof(pkt_hdr)) {
+	if (total_len < sizeof(pkt_hdr) ||
+	    (total_len % sizeof(pkt_hdr)) != 0) {
 		ifp->if_ierrors++;
 		goto done;
 	}
@@ -953,13 +954,18 @@ axen_rxeof(struct usbd_xfer *xfer, void *priv, usbd_status status)
 	}
 
 	/* sanity check */
-	if (hdr_offset > total_len) {
+	if (pkt_count == 0 || (hdr_offset % sizeof(pkt_hdr)) != 0 ||
+	    hdr_offset + pkt_count * sizeof(pkt_hdr) >
+	    total_len - sizeof(rx_hdr)) {
 		ifp->if_ierrors++;
 		goto done;
 	}
 
 	/* point first packet header */
 	hdr_p = (u_int32_t*)(buf + hdr_offset);
+
+	/* packets must not run into the packet headers */
+	data_len = hdr_offset;
 
 	/*
 	 * ax88179 will pack multiple ip packet to a USB transaction.
@@ -992,6 +998,11 @@ axen_rxeof(struct usbd_xfer *xfer, void *priv, usbd_status status)
 		if (pkt_len == 0)
 			goto nextpkt;
 
+		if (pkt_len > data_len) {
+			ifp->if_ierrors++;
+			goto done;
+		}
+
 		if ((buf[0] != 0xee) || (buf[1] != 0xee)){
 			printf("%s: invalid buffer(pkt#%d), continue\n",
 			    sc->axen_dev.dv_xname, pkt_count);
@@ -1004,6 +1015,13 @@ axen_rxeof(struct usbd_xfer *xfer, void *priv, usbd_status status)
 	    		ifp->if_ierrors++;
 			/* move to next pkt header */
 			DPRINTF(("crc err(pkt#%d)\n", pkt_count));
+			goto nextpkt;
+		}
+
+		/* runt, or too large for an mbuf cluster */
+		if (pkt_len < padlen + ETHER_HDR_LEN ||
+		    pkt_len - padlen > MCLBYTES - ETHER_ALIGN) {
+			ifp->if_ierrors++;
 			goto nextpkt;
 		}
 
@@ -1049,7 +1067,10 @@ nextpkt:
 		 * need to fix up the start point of the buffer.
 		 */
 		temp = ((pkt_len + 7) & 0xfff8);
+		if (temp > data_len)
+			temp = data_len;
 		buf = buf + temp;
+		data_len -= temp;
 		hdr_p++;
 		pkt_count--;
 	} while( pkt_count > 0);
