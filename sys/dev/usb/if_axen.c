@@ -1417,18 +1417,30 @@ axen_watchdog(struct ifnet *ifp)
 {
 	struct axen_softc	*sc;
 	struct axen_chain	*c;
-	usbd_status		stat;
 	int			s;
 
 	sc = ifp->if_softc;
+
+	if (usbd_is_dying(sc->axen_udev))
+		return;
 
 	ifp->if_oerrors++;
 	printf("axen%d: watchdog timeout\n", sc->axen_unit);
 
 	s = splusb();
 	c = &sc->axen_cdata.axen_tx_chain[0];
-	usbd_get_xfer_status(c->axen_xfer, NULL, NULL, NULL, &stat);
-	axen_txeof(c->axen_xfer, c, stat);
+
+	/*
+	 * Cancel a stuck transfer instead of completing it by hand while
+	 * it is still queued.  axen_txeof() does not clean up after a
+	 * failed or cancelled transfer, so free the mbuf and clear
+	 * oactive here.
+	 */
+	if (sc->axen_ep[AXEN_ENDPT_TX] != NULL)
+		usbd_abort_pipe(sc->axen_ep[AXEN_ENDPT_TX]);
+	m_freem(c->axen_mbuf);
+	c->axen_mbuf = NULL;
+	ifq_clr_oactive(&ifp->if_snd);
 
 	if (!ifq_empty(&ifp->if_snd))
 		axen_start(ifp);
