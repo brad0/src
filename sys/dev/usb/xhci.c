@@ -107,7 +107,7 @@ struct	xhci_trb *xhci_xfer_get_trb(struct xhci_softc *, struct usbd_xfer*,
 void	xhci_xfer_done(struct usbd_xfer *xfer);
 /* xHCI command helpers. */
 int	xhci_command_submit(struct xhci_softc *, struct xhci_trb *, int);
-int	xhci_command_abort(struct xhci_softc *);
+int	xhci_command_abort(struct xhci_softc *, struct xhci_trb *);
 
 void	xhci_cmd_reset_ep_async(struct xhci_softc *, uint8_t, uint8_t);
 void	xhci_cmd_set_tr_deq_async(struct xhci_softc *, uint8_t, uint8_t, uint64_t);
@@ -507,7 +507,7 @@ xhci_detach(struct device *self, int flags)
 	}
 
 	/* Since the hardware might already be gone, ignore the errors. */
-	xhci_command_abort(sc);
+	xhci_command_abort(sc, NULL);
 
 	xhci_reset(sc);
 
@@ -2015,7 +2015,7 @@ xhci_command_submit(struct xhci_softc *sc, struct xhci_trb *trb0, int timeout)
 		 * this TRB later on and then wonder what to do with it.
 		 * We'd rather abort it.
 		 */
-		xhci_command_abort(sc);
+		xhci_command_abort(sc, trb);
 		sc->sc_cmd_trb = NULL;
 		splx(s);
 		return (error);
@@ -2037,17 +2037,41 @@ xhci_command_submit(struct xhci_softc *sc, struct xhci_trb *trb0, int timeout)
 }
 
 int
-xhci_command_abort(struct xhci_softc *sc)
+xhci_command_abort(struct xhci_softc *sc, struct xhci_trb *trb)
 {
-	uint32_t reg;
+	struct xhci_ring *ring = &sc->sc_cmd_ring;
+	uint64_t paddr;
+	uint32_t reg, cycle;
+	size_t idx;
 	int i;
 
 	reg = XOREAD4(sc, XHCI_CRCR_LO);
 	if ((reg & XHCI_CRCR_LO_CRR) == 0)
 		return (0);
 
-	XOWRITE4(sc, XHCI_CRCR_LO, reg | XHCI_CRCR_LO_CA);
-	XOWRITE4(sc, XHCI_CRCR_HI, 0);
+	/*
+	 * The command ring pointer always reads back as zero.  If the
+	 * ring has already stopped when CRCR is written, the controller
+	 * takes the pointer written here, so give it the command after
+	 * the aborted one.
+	 */
+	if (trb != NULL) {
+		idx = (trb - ring->trbs) + 1;
+		cycle = letoh32(trb->trb_flags) & XHCI_TRB_CYCLE;
+		/* Skip the link TRB. */
+		if (idx == ring->ntrb - 1) {
+			idx = 0;
+			cycle ^= XHCI_TRB_CYCLE;
+		}
+	} else {
+		idx = ring->index;
+		cycle = ring->toggle;
+	}
+	paddr = ring->dma.paddr + idx * sizeof(struct xhci_trb);
+
+	XOWRITE4(sc, XHCI_CRCR_LO, (uint32_t)paddr | XHCI_CRCR_LO_CA |
+	    (cycle ? XHCI_CRCR_LO_RCS : 0));
+	XOWRITE4(sc, XHCI_CRCR_HI, (uint32_t)(paddr >> 32));
 
 	for (i = 0; i < 2500; i++) {
 		DELAY(100);
