@@ -234,6 +234,7 @@ struct uaq_softc {
 	int			 sc_ed[UAQ_ENDPT_MAX];
 	struct usbd_pipe	*sc_ep[UAQ_ENDPT_MAX];
 	int			 sc_out_frame_size;
+	int			 sc_refcnt;
 
 	struct arpcom		 sc_ac;
 	struct ifmedia		 sc_ifmedia;
@@ -327,7 +328,10 @@ uaq_ctl(struct uaq_softc *sc, uint8_t rw, uint8_t cmd, uint16_t val,
 
 	DPRINTFN(5, ("uaq_ctl: rw %d, val 0x%04hx, index 0x%04hx, len %d\n",
 	    rw, val, index, len));
+	sc->sc_refcnt++;
 	err = usbd_do_request(sc->sc_udev, &req, buf);
+	if (--sc->sc_refcnt < 0)
+		usb_detach_wakeup(&sc->sc_dev);
 	if (err) {
 		DPRINTF(("uaq_ctl: error %d\n", err));
 		return -1;
@@ -536,7 +540,8 @@ uaq_detach(struct device *self, int flags)
 
 	usb_rem_task(sc->sc_udev, &sc->sc_link_task);
 
-	usb_detach_wait(&sc->sc_dev);
+	if (--sc->sc_refcnt >= 0)
+		usb_detach_wait(&sc->sc_dev);
 
 	if (ifp->if_flags & IFF_RUNNING)
 		uaq_stop(sc);
