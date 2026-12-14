@@ -1247,7 +1247,7 @@ m_devget(char *buf, int totlen, int off)
 	top = NULL;
 	mp = &top;
 
-	if (off < 0 || off > MHLEN)
+	if (totlen <= 0 || off < 0 || off > MHLEN)
 		return (NULL);
 
 	MGETHDR(m, M_DONTWAIT, MT_DATA);
