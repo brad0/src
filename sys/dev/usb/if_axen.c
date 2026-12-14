@@ -1018,22 +1018,21 @@ axen_rxeof(struct usbd_xfer *xfer, void *priv, usbd_status status)
 		m->m_pkthdr.len = m->m_len = pkt_len - padlen;
 
 #ifdef AXEN_TOE
-		/* checksum err */
-		if ((pkt_hdr & AXEN_RXHDR_L3CSUM_ERR) || 
-		    (pkt_hdr & AXEN_RXHDR_L4CSUM_ERR)) {
-			printf("%s: checksum err (pkt#%d)\n",
-			    sc->axen_dev.dv_xname, pkt_count);
-			goto nextpkt;
-		} else {
-			m->m_pkthdr.csum_flags |= M_IPV4_CSUM_IN_OK;
-		}
-
-		int l4_type;
-		l4_type = (pkt_hdr & AXEN_RXHDR_L4_TYPE_MASK) >> 
+		int l3_type, l4_type;
+		l3_type = (pkt_hdr & AXEN_RXHDR_L3_TYPE_MASK) >>
+		    AXEN_RXHDR_L3_TYPE_OFFSET;
+		l4_type = (pkt_hdr & AXEN_RXHDR_L4_TYPE_MASK) >>
 		    AXEN_RXHDR_L4_TYPE_OFFSET;
 
-		if ((l4_type == AXEN_RXHDR_L4_TYPE_TCP) ||
-		    (l4_type == AXEN_RXHDR_L4_TYPE_UDP)) 
+		/* Only mark checksums the chip checked and found good. */
+		if (l3_type == AXEN_RXHDR_L3_TYPE_IPV4 &&
+		    (pkt_hdr & AXEN_RXHDR_L3CSUM_ERR) == 0)
+			m->m_pkthdr.csum_flags |= M_IPV4_CSUM_IN_OK;
+
+		if ((l4_type == AXEN_RXHDR_L4_TYPE_TCP ||
+		    l4_type == AXEN_RXHDR_L4_TYPE_UDP) &&
+		    (pkt_hdr & (AXEN_RXHDR_L3CSUM_ERR |
+		    AXEN_RXHDR_L4CSUM_ERR)) == 0)
 			m->m_pkthdr.csum_flags |= M_TCP_CSUM_IN_OK |
 			    M_UDP_CSUM_IN_OK;
 #endif
