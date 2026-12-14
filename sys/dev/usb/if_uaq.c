@@ -1152,6 +1152,13 @@ uaq_rxeof(struct usbd_xfer *xfer, void *priv, usbd_status status)
 			goto done;
 		}
 
+		if ((desc & UAQ_RX_PKT_DROP) || !(desc & UAQ_RX_PKT_RX_OK) ||
+		    pktlen < 2 + ETHER_HDR_LEN) {
+			DPRINTFN(2, ("dropping bad packet\n"));
+			ifp->if_ierrors++;
+			goto next;
+		}
+
 		m = m_devget(buf + 2, pktlen - 2, ETHER_ALIGN);
 		if (m == NULL) {
 			DPRINTFN(2, ("m_devget failed for this packet\n"));
@@ -1175,6 +1182,7 @@ uaq_rxeof(struct usbd_xfer *xfer, void *priv, usbd_status status)
 #endif
 		ml_enqueue(&ml, m);
 
+next:
 		total_len -= roundup(pktlen, UAQ_RX_BUF_ALIGN);
 		buf += roundup(pktlen, UAQ_RX_BUF_ALIGN);
 	}
