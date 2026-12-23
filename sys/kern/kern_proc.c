@@ -460,6 +460,7 @@ killjobc(struct process *pr)
  * A process group has become orphaned;
  * if there are any stopped processes in the group,
  * hang-up all process in that group.
+ * A process stopped for its debugger is left to the debugger.
  */
 static void
 orphanpg(struct pgrp *pg)
@@ -467,7 +468,7 @@ orphanpg(struct pgrp *pg)
 	struct process *pr;
 
 	LIST_FOREACH(pr, &pg->pg_members, ps_pglist) {
-		if (pr->ps_flags & PS_STOPPED) {
+		if ((pr->ps_flags & (PS_STOPPED | PS_TRAPPED)) == PS_STOPPED) {
 			LIST_FOREACH(pr, &pg->pg_members, ps_pglist) {
 				prsignal(pr, SIGHUP);
 				prsignal(pr, SIGCONT);
