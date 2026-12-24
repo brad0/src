@@ -251,6 +251,30 @@ vioscsi_next_ring_item(struct virtio_vq_info *vq_info,
 	vq_info->last_avail = avail->idx & vq_info->mask;
 }
 
+static int
+vioscsi_write_data(struct virtio_vq_info *vq_info, struct virtio_vq_acct *acct,
+    const void *data, size_t len, size_t alloc_len)
+{
+	const uint8_t *buf = data;
+	size_t n;
+
+	len = MIN(len, alloc_len);
+	while (len > 0 && (acct->resp_desc->flags & VRING_DESC_F_WRITE)) {
+		n = MIN(len, acct->resp_desc->len);
+		if (n > 0 && write_mem(acct->resp_desc->addr, buf, n))
+			return (-1);
+		buf += n;
+		len -= n;
+
+		if ((acct->resp_desc->flags & VRING_DESC_F_NEXT) == 0)
+			break;
+		acct->resp_desc = vioscsi_next_ring_desc(vq_info, acct->desc,
+		    acct->resp_desc, &(acct->resp_idx));
+	}
+
+	return (0);
+}
+
 static const char *
 vioscsi_op_names(uint8_t type)
 {
@@ -622,10 +646,10 @@ vioscsi_handle_inquiry(struct virtio_dev *dev, struct virtio_vq_info *vq_info,
 {
 	int ret = 0;
 	struct virtio_scsi_res_hdr resp;
+	struct scsi_inquiry *inq = (struct scsi_inquiry *)(req->cdb);
 	struct scsi_inquiry_data *inq_data;
 
 #if DEBUG
-	struct scsi_inquiry *inq = (struct scsi_inquiry *)(req->cdb);
 	log_debug("%s: INQ - EVPD %d PAGE_CODE 0x%08x LEN %d", __func__,
 	    inq->flags & SI_EVPD, inq->pagecode, _2btol(inq->length));
 #endif /* DEBUG */
@@ -673,8 +697,8 @@ vioscsi_handle_inquiry(struct virtio_dev *dev, struct virtio_vq_info *vq_info,
 	    __func__, acct->resp_desc->addr, acct->resp_desc->len,
 	    acct->resp_idx, acct->req_idx, acct->idx);
 
-	if (write_mem(acct->resp_desc->addr, inq_data,
-		sizeof(struct scsi_inquiry_data))) {
+	if (vioscsi_write_data(vq_info, acct, inq_data,
+	    sizeof(struct scsi_inquiry_data), _2btol(inq->length))) {
 		log_warnx("%s: unable to write inquiry"
 		    " response to gpa @ 0x%llx",
 		    __func__, acct->resp_desc->addr);
@@ -788,8 +812,8 @@ vioscsi_handle_mode_sense(struct virtio_dev *dev,
 		    "global_idx %d", __func__, acct->resp_desc->addr,
 		    mode_reply_len, acct->resp_idx, acct->req_idx, acct->idx);
 
-		if (write_mem(acct->resp_desc->addr, mode_reply,
-			mode_reply_len)) {
+		if (vioscsi_write_data(vq_info, acct, mode_reply,
+		    mode_reply_len, mode_sense->length)) {
 			log_warnx("%s: unable to write "
 			    "mode_reply to gpa @ 0x%llx",
 			    __func__, acct->resp_desc->addr);
@@ -927,8 +951,8 @@ vioscsi_handle_mode_sense_big(struct virtio_dev *dev,
 		    __func__, acct->resp_desc->addr, mode_reply_len,
 		    acct->resp_idx, acct->req_idx, acct->idx);
 
-		if (write_mem(acct->resp_desc->addr, mode_reply,
-			mode_reply_len)) {
+		if (vioscsi_write_data(vq_info, acct, mode_reply,
+		    mode_reply_len, _2btol(mode_sense_10->length))) {
 			log_warnx("%s: unable to write "
 			    "mode_reply to gpa @ 0x%llx",
 			    __func__, acct->resp_desc->addr);
@@ -1046,8 +1070,9 @@ vioscsi_handle_read_capacity(struct virtio_dev *dev,
 	    __func__, acct->resp_desc->addr, acct->resp_desc->len,
 	    acct->resp_idx, acct->req_idx, acct->idx);
 
-	if (write_mem(acct->resp_desc->addr, r_cap_data,
-		sizeof(struct scsi_read_cap_data))) {
+	if (vioscsi_write_data(vq_info, acct, r_cap_data,
+	    sizeof(struct scsi_read_cap_data),
+	    sizeof(struct scsi_read_cap_data))) {
 		log_warnx("%s: unable to write read_cap_data"
 		    " response to gpa @ 0x%llx",
 		    __func__, acct->resp_desc->addr);
@@ -1072,6 +1097,8 @@ vioscsi_handle_read_capacity_16(struct virtio_dev *dev,
 {
 	int ret = 0;
 	struct virtio_scsi_res_hdr resp;
+	struct scsi_read_capacity_16 *r_cap_16 =
+	    (struct scsi_read_capacity_16 *)(req->cdb);
 	struct scsi_read_cap_data_16 *r_cap_data_16;
 	struct vioscsi_dev *vioscsi = NULL;
 
@@ -1080,8 +1107,6 @@ vioscsi_handle_read_capacity_16(struct virtio_dev *dev,
 	vioscsi = &dev->vioscsi;
 
 #if DEBUG
-	struct scsi_read_capacity_16 *r_cap_16 =
-	    (struct scsi_read_capacity_16 *)(req->cdb);
 	log_debug("%s: %s - Addr 0x%016llx", __func__,
 	    vioscsi_op_names(r_cap_16->opcode), _8btol(r_cap_16->addr));
 #endif /* DEBUG */
@@ -1127,8 +1152,9 @@ vioscsi_handle_read_capacity_16(struct virtio_dev *dev,
 	    __func__, acct->resp_desc->addr, acct->resp_desc->len,
 	    acct->resp_idx, acct->req_idx, acct->idx);
 
-	if (write_mem(acct->resp_desc->addr, r_cap_data_16,
-		sizeof(struct scsi_read_cap_data_16))) {
+	if (vioscsi_write_data(vq_info, acct, r_cap_data_16,
+	    sizeof(struct scsi_read_cap_data_16),
+	    _4btol(r_cap_16->length))) {
 		log_warnx("%s: unable to write read_cap_data_16"
 		    " response to gpa @ 0x%llx",
 		    __func__, acct->resp_desc->addr);
@@ -1227,8 +1253,8 @@ vioscsi_handle_report_luns(struct virtio_dev *dev,
 	    __func__, acct->resp_desc->addr, acct->resp_desc->len,
 	    acct->resp_idx, acct->req_idx, acct->idx);
 
-	if (write_mem(acct->resp_desc->addr, reply_rpl,
-		sizeof(struct vioscsi_report_luns_data))) {
+	if (vioscsi_write_data(vq_info, acct, reply_rpl,
+	    sizeof(struct vioscsi_report_luns_data), rpl_length)) {
 		log_warnx("%s: unable to write reply_rpl"
 		    " response to gpa @ 0x%llx",
 		    __func__, acct->resp_desc->addr);
@@ -1361,7 +1387,8 @@ vioscsi_handle_read_6(struct virtio_dev *dev,
 	    __func__, acct->resp_desc->addr, acct->resp_desc->len,
 	    acct->resp_idx, acct->req_idx, acct->idx);
 
-	if (write_mem(acct->resp_desc->addr, read_buf, info->len)) {
+	if (vioscsi_write_data(vq_info, acct, read_buf, info->len,
+	    info->len)) {
 		log_warnx("%s: unable to write read_buf to gpa @ 0x%llx",
 		    __func__, acct->resp_desc->addr);
 	} else {
@@ -1590,10 +1617,12 @@ vioscsi_handle_mechanism_status(struct virtio_dev *dev,
 {
 	int ret = 0;
 	struct virtio_scsi_res_hdr resp;
+	struct scsi_mechanism_status *mech_status =
+	    (struct scsi_mechanism_status *)(req->cdb);
 	struct scsi_mechanism_status_header *mech_status_header;
 
 	DPRINTF("%s: MECH_STATUS Len %u", __func__,
-	    _2btol(((struct scsi_mechanism_status *)(req->cdb))->length));
+	    _2btol(mech_status->length));
 
 	mech_status_header = calloc(1,
 	    sizeof(struct scsi_mechanism_status_header));
@@ -1620,8 +1649,9 @@ vioscsi_handle_mechanism_status(struct virtio_dev *dev,
 	acct->resp_desc = vioscsi_next_ring_desc(vq_info, acct->desc,
 	    acct->resp_desc, &(acct->resp_idx));
 
-	if (write_mem(acct->resp_desc->addr, mech_status_header,
-		sizeof(struct scsi_mechanism_status_header))) {
+	if (vioscsi_write_data(vq_info, acct, mech_status_header,
+	    sizeof(struct scsi_mechanism_status_header),
+	    _2btol(mech_status->length))) {
 		log_warnx("%s: unable to write "
 		    "mech_status_header response to "
 		    "gpa @ 0x%llx",
@@ -1768,7 +1798,8 @@ vioscsi_handle_read_toc(struct virtio_dev *dev,
 	    __func__, acct->resp_desc->addr, acct->resp_desc->len,
 	    acct->resp_idx, acct->req_idx, acct->idx);
 
-	if (write_mem(acct->resp_desc->addr, toc_data, sizeof(toc_data))) {
+	if (vioscsi_write_data(vq_info, acct, toc_data, toc_data_len,
+	    _2btol(toc->data_len))) {
 		log_warnx("%s: unable to write toc descriptor data @ 0x%llx",
 		    __func__, acct->resp_desc->addr);
 	} else {
@@ -1903,7 +1934,8 @@ vioscsi_handle_gesn(struct virtio_dev *dev,
 	    __func__, acct->resp_desc->addr, acct->resp_desc->len,
 	    acct->resp_idx, acct->req_idx, acct->idx);
 
-	if (write_mem(acct->resp_desc->addr, gesn_reply, sizeof(gesn_reply))) {
+	if (vioscsi_write_data(vq_info, acct, gesn_reply, sizeof(gesn_reply),
+	    _2btol(gesn->length))) {
 		log_warnx("%s: unable to write gesn_reply"
 		    " response to gpa @ 0x%llx",
 		    __func__, acct->resp_desc->addr);
@@ -1934,11 +1966,11 @@ vioscsi_handle_get_config(struct virtio_dev *dev,
 	struct scsi_config_morphing_descriptor *config_morphing_desc;
 	struct scsi_config_remove_media_descriptor *config_remove_media_desc;
 	struct scsi_config_random_read_descriptor *config_random_read_desc;
+	struct scsi_get_configuration *get_configuration =
+	    (struct scsi_get_configuration *)(req->cdb);
 	struct vioscsi_dev *vioscsi = NULL;
 
 #if DEBUG
-	struct scsi_get_configuration *get_configuration =
-	    (struct scsi_get_configuration *)(req->cdb);
 	log_debug("%s: Conf RT %x Feature %d Len %d", __func__,
 	    get_configuration->byte2, _2btol(get_configuration->feature),
 	    _2btol(get_configuration->length));
@@ -2053,8 +2085,8 @@ vioscsi_handle_get_config(struct virtio_dev *dev,
 	    __func__, acct->resp_desc->addr, acct->resp_desc->len,
 	    acct->resp_idx, acct->req_idx, acct->idx);
 
-	if (write_mem(acct->resp_desc->addr, get_conf_reply,
-	    G_CONFIG_REPLY_SIZE)) {
+	if (vioscsi_write_data(vq_info, acct, get_conf_reply,
+	    G_CONFIG_REPLY_SIZE, _2btol(get_configuration->length))) {
 		log_warnx("%s: unable to write get_conf_reply"
 		    " response to gpa @ 0x%llx",
 		    __func__, acct->resp_desc->addr);
