@@ -40,16 +40,16 @@
 #ifdef GIDT_DEBUG
 #define	gidt_debug0		; \
 	mov	$0xb8000, %eax	; \
-	mov	$0x47314730, (%eax)
+	movl	$0x47314730, (%eax)
 #define	gidt_debug1		; \
 	mov	$(0xb8000 - LINKADDR), %eax	; \
-	mov	$0x4f314f30, (%eax)
+	movl	$0x4f314f30, (%eax)
 #define	gidt_debug2		; \
 	mov	$0xb8004, %eax	; \
-	mov	$0x47334732, (%eax)
+	movl	$0x47334732, (%eax)
 #define	gidt_debug3		; \
 	mov	$0xb8004, %eax	; \
-	mov	$0x4f334f32, (%eax)
+	movl	$0x4f334f32, (%eax)
 #define gidt_debug4		; \
 	movl	$0xb8008, %eax	; \
 	movl	$0x47344733, (%eax)
