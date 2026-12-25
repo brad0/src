@@ -43,7 +43,6 @@ int Xboot(void);
 int Xcomaddr(void);
 int Xdiskinfo(void);
 int Xmemory(void);
-int Xregs(void);
 
 /* From gidt.S */
 int bootbuf(void *, int);
@@ -53,9 +52,6 @@ const struct cmd_table cmd_machine[] = {
 	{ "comaddr",	CMDT_CMD, Xcomaddr },
 	{ "diskinfo",	CMDT_CMD, Xdiskinfo },
 	{ "memory",	CMDT_CMD, Xmemory },
-#ifdef DEBUG
-	{ "regs",	CMDT_CMD, Xregs },
-#endif
 	{ NULL, 0 }
 };
 
@@ -65,15 +61,6 @@ Xdiskinfo(void)
 	dump_diskinfo();
 	return 0;
 }
-
-#ifdef DEBUG
-int
-Xregs(void)
-{
-	DUMP_REGS;
-	return 0;
-}
-#endif
 
 int
 Xboot(void)
