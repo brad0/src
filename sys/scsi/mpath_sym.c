@@ -83,6 +83,8 @@ struct sym_device sym_devices[] = {
 	{ "TOSHIBA ", "MBF" },
 	{ "SEAGATE ", "ST" },
 	{ "SGI     ", "ST" },
+	{ "IBM-207x", "HUC" },
+	{ "IBM-207x", "ST" },
 	{ "FUJITSU ", "MBD" },
 	{ "FUJITSU ", "MA" }
 };
