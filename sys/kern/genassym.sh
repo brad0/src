@@ -151,7 +151,7 @@ $0 ~ /^endif/ {
 	if (ccode)
 		printf("printf(\"#define " $2 " %%ld\\n\", (%s)" value ");\n", type);
 	else
-		printf("__asm(\"XYZZY %s %%%s0\" : : \"%s\" (%s));\n", $2, asmprint, asmtype, value);
+		printf("__asm(\".ascii \\\"XYZZY %s %%%s0\\\"\" : : \"%s\" (%s));\n", $2, asmprint, asmtype, value);
 	next;
 }
 
@@ -180,8 +180,9 @@ END {
 if [ $ccode = 1 ] ; then
 	"$@" -x c $TMPC -o $TMP && $TMP
 else
+	# The marker is an .ascii string so that assemblers accept it.
 	# Kill all of the "#" and "$" modifiers; locore.s already
 	# prepends the correct "constant" modifier.
 	"$@" -x c -S ${TMPC} -o ${TMP} || exit 1
-	sed -e 's/#//g' -e 's/\$//g' ${TMP} | sed -n 's/.*XYZZY/#define/gp'
+	sed -e 's/#//g' -e 's/\$//g' ${TMP} | sed -n 's/.*XYZZY\(.*\)".*/#define\1/p'
 fi
