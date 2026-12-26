@@ -170,6 +170,12 @@ scsibus*	at scsi?
 sd*		at scsibus?		# SCSI disks
 cd*		at scsibus?		# SCSI CD-ROMs
 
+mpath0		at root
+emc*		at scsibus?
+hds*		at scsibus?
+rdac*		at scsibus?
+sym*		at scsibus?
+
 acphy*		at mii?			# Altima AC101 PHYs
 exphy*		at mii?			# 3Com internal PHYs
 bmtphy*		at mii?			# Broadcom 10/100 PHYs

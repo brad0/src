@@ -198,6 +198,12 @@ st*		at scsibus?		# SCSI tape drives
 cd*		at scsibus?		# SCSI CD-ROM drives
 uk*		at scsibus?		# Unknown SCSI devices
 
+mpath0		at root
+emc*		at scsibus?
+hds*		at scsibus?
+rdac*		at scsibus?
+sym*		at scsibus?
+
 pciide*		at pci? flags 0x0000
 wdc0		at isa? disable port 0x1f0 irq 14 flags 0x00
 wdc1		at isa? disable port 0x170 irq 15 flags 0x00
