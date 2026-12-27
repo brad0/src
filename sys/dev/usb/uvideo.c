@@ -3862,7 +3862,7 @@ uvideo_s_fmt(void *v, struct v4l2_format *fmt)
 	struct uvideo_format_group *fmtgrp_save;
 	struct usb_video_frame_desc *frame_save;
 	struct uvideo_res r;
-	int found, i;
+	int found, i, rate_save;
 	usbd_status error;
 
 	if (fmt->type != V4L2_BUF_TYPE_VIDEO_CAPTURE)
@@ -3897,15 +3897,19 @@ uvideo_s_fmt(void *v, struct v4l2_format *fmt)
 	/* save a copy of current format group in case of negotiation fails */
 	fmtgrp_save = sc->sc_fmtgrp_cur;
 	frame_save = sc->sc_fmtgrp_cur->frame_cur;
+	rate_save = sc->sc_frame_rate;
 	/* set new format group */
 	sc->sc_fmtgrp_cur = &sc->sc_fmtgrp[i];
 	sc->sc_fmtgrp[i].frame_cur = sc->sc_fmtgrp[i].frame[r.fidx];
+	/* a new format starts at its default frame interval */
+	sc->sc_frame_rate = 0;
 
 	/* do device negotiation with commit */
 	error = uvideo_vs_negotiation(sc, 1);
 	if (error != USBD_NORMAL_COMPLETION) {
 		sc->sc_fmtgrp_cur = fmtgrp_save;
 		sc->sc_fmtgrp_cur->frame_cur = frame_save;
+		sc->sc_frame_rate = rate_save;
 		return (EINVAL);
 	}
 	sc->sc_negotiated_flag = 1;
