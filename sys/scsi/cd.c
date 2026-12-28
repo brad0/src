@@ -635,6 +635,7 @@ cd_buf_done(struct scsi_xfer *xs)
 		goto retry;
 
 	case XS_TIMEOUT:
+	case XS_RESET:
 retry:
 		if (xs->retries--) {
 			scsi_xs_exec(xs);
