@@ -2640,7 +2640,9 @@ xhci_root_ctrl_start(struct usbd_xfer *xfer)
 		v = XOREAD4(sc, port) & ~XHCI_PS_CLEAR;
 		switch (value) {
 		case UHF_PORT_ENABLE:
-			XOWRITE4(sc, port, v | XHCI_PS_PED);
+			/* A disabled SuperSpeed port stays in SS.Disabled. */
+			if (XHCI_PS_SPEED(v) < XHCI_SPEED_SUPER)
+				XOWRITE4(sc, port, v | XHCI_PS_PED);
 			break;
 		case UHF_PORT_SUSPEND:
 			/* TODO */
