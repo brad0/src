@@ -649,12 +649,25 @@ ptrace_ustate(struct proc *p, int req, pid_t pid, void *addr, int data,
 
 	KASSERT((p->p_flag & P_SYSTEM) == 0);
 
+again:
 	/* Accept either PID or TID */
 	if ((tr = process_tprfind(pid, &t)) == NULL)
 		return ESRCH;
 
 	if ((error = process_checktracestate(p->p_p, tr, t)))
 		return error;
+
+	/*
+	 * A thread is marked as stopped before it is switched out.
+	 * Wait until it is off the CPU and its registers are saved.
+	 * The sched lock is held during the switch.
+	 */
+	if (ISSET(atomic_load_int(&t->p_flag), P_INSCHED)) {
+		yield();
+		goto again;
+	}
+	SCHED_LOCK();
+	SCHED_UNLOCK();
 
 	FIX_SSTEP(t);
 
