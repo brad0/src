@@ -63,6 +63,16 @@
 #define PCI_MEM_END	0xffffffff
 #endif
 
+/*
+ * On sparc64 the firmware configures the bridges and 0 is a valid
+ * PCI address, so a window that starts at 0 has been set up.
+ */
+#ifdef __sparc64__
+#define PPB_BASE_UNSET(base)	0
+#else
+#define PPB_BASE_UNSET(base)	((base) == 0)
+#endif
+
 #define PPB_EXNAMLEN	32
 
 struct ppb_softc {
@@ -678,7 +688,8 @@ ppb_alloc_resources(struct ppb_softc *sc, struct pci_attach_args *pa)
 		blr = pci_conf_read(pc, sc->sc_tag, PPB_REG_IO_HI);
 		sc->sc_iobase |= (blr & 0x0000ffff) << 16;
 		sc->sc_iolimit |= (blr & 0xffff0000);
-		if (sc->sc_iolimit < sc->sc_iobase || sc->sc_iobase == 0) {
+		if (sc->sc_iolimit < sc->sc_iobase ||
+		    PPB_BASE_UNSET(sc->sc_iobase)) {
 			start = max(PCI_IO_START, pa->pa_ioex->ex_start);
 			end = min(PCI_IO_END, pa->pa_ioex->ex_end);
 			for (size = 0x2000; size >= PPB_IO_MIN; size >>= 1)
@@ -710,7 +721,8 @@ ppb_alloc_resources(struct ppb_softc *sc, struct pci_attach_args *pa)
 		blr = pci_conf_read(pc, sc->sc_tag, PPB_REG_MEM);
 		sc->sc_membase = (blr << PPB_MEM_SHIFT) & PPB_MEM_MASK;
 		sc->sc_memlimit = (blr & PPB_MEM_MASK) | 0x000fffff;
-		if (sc->sc_memlimit < sc->sc_membase || sc->sc_membase == 0) {
+		if (sc->sc_memlimit < sc->sc_membase ||
+		    PPB_BASE_UNSET(sc->sc_membase)) {
 			start = max(PCI_MEM_START, pa->pa_memex->ex_start);
 			end = min(PCI_MEM_END, pa->pa_memex->ex_end);
 			for (size = 0x2000000; size >= PPB_MEM_MIN; size >>= 1)
